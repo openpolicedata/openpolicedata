@@ -148,6 +148,9 @@ def _filter_dataframe(df, date_field=None, date_filter=None, agency_field=None, 
 		logger.debug(f"Keeping values of column {agency_field} that are equal to {agency}")
 		df = df[df[agency_field]==agency]
 
+	if date_field and date_field not in df and len(m:=[x for x in df.columns if x.lower()==date_field.lower()])==1:
+		date_field = m[0]
+
 	if pd.notnull(date_field):
 		is_year = date_field.lower()=='year'
 		if not is_year and pd.api.types.is_integer_dtype(df[date_field]):
@@ -161,7 +164,7 @@ def _filter_dataframe(df, date_field=None, date_filter=None, agency_field=None, 
 				logger.debug(f"Converting values in column {date_field} to datetime objects")
 				try:
 					df[date_field] = to_datetime(df[date_field], ignore_errors=True)
-				except:
+				except Exception as e:
 					if date_filter is not None:
 						raise ValueError(f"Unable to convert column {date_field} to a datetime. Date filter cannot be applied.")
 					return df
@@ -248,7 +251,13 @@ class UrlIoContextManager:
 
 def download_zip_and_extract(url, block_size, pbar=True):
 	r = requests.get(url, stream=True)
-	r.raise_for_status()
+	try:
+		r.raise_for_status()
+	except requests.exceptions.HTTPError:
+		headers = {'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_11_5) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/50.0.2661.102 Safari/537.36'}
+		r = requests.get(url, stream=True, headers=headers)
+		r.raise_for_status()
+		
 	total_size = int(r.headers.get("Content-Length", 0))
 	pbar = pbar and total_size > block_size
 	if pbar:

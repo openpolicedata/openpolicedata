@@ -204,8 +204,10 @@ class Csv(Data_Loader):
             Record count or number of rows in data request
         '''
 
+        date = _clean_date_input(date)
+
         logger.debug(f"Calculating row count for {self.url}")
-        if self._last_count is not None and self._last_count[0] == (self.url, date, agency):
+        if self._last_count is not None and self._last_count[0] == (date, agency):
             logger.debug("Request matches previous count request. Returning saved count.")
             return self._last_count[1]
         if ".zip" not in self.url and date==None and agency==None and not self.query:
@@ -219,7 +221,7 @@ class Csv(Data_Loader):
                 "running load() with a date argument to load in the data and manually finding the record count will be more "
                 "efficient. If running get_count with a date argument is still desired, set force=True")
         
-        self._last_count = ((self.url, date, agency), count)
+        self._last_count = ((date, agency), count)
         return count
 
 
@@ -301,7 +303,7 @@ class Csv(Data_Loader):
                 else:
                     raise e
             except requests.ConnectionError as e:
-                if 'Max retries exceeded' in str(e):
+                if 'Max retries exceeded' in str(e) or 'An existing connection was forcibly closed by the remote host' in str(e):
                     raise OPD_DataUnavailableError(*e.args, _url_error_msg.format(self.url))
                 else:
                     raise e
@@ -309,7 +311,7 @@ class Csv(Data_Loader):
                 raise
                 
             if not use_legacy:
-                if r.status_code in [400,404]:
+                if r.status_code in [400,404,301]:
                     # Try get instead
                     r = requests.get(self.url)
                 try:
@@ -346,7 +348,7 @@ class Csv(Data_Loader):
 
             header = 'infer'
             unicode_error = None
-            nrows_read = offset+nrows if nrows is not None and not self.query else None
+            nrows_read = offset+nrows if nrows is not None and not self.query and date is None else None
             for encoding_errors in ['surrogateescape', 'ignore']:
                 with get(self.url, use_legacy, headers) as resp:
                     try:
@@ -379,9 +381,8 @@ class Csv(Data_Loader):
                 table = table[table[k]==v].reset_index(drop=True)
 
         if offset>0:
-            rows_limit = offset+nrows if nrows is not None and offset+nrows<len(table) else len(table)
-            logger.debug(f"Extracting {rows_limit} rows starting at {offset}")
-            table = table.iloc[offset:rows_limit].reset_index(drop=True)
+            logger.debug(f"Extracting rows starting at {offset}")
+            table = table.iloc[offset:].reset_index(drop=True)
         if nrows is not None and len(table)>nrows:
             logger.debug(f"Extracting the first {nrows} rows")
             table = table.head(nrows)

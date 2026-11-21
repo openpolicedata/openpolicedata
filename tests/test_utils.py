@@ -253,6 +253,8 @@ def check_result(df, gt, row, convert_to_date=True):
         if not isinstance(df[row['date_field']].dtype, pd.PeriodDtype):
             df[row['date_field']] = df[row['date_field']].dt.tz_localize(None)
 
+    assert len(gt)>0
+
     df = df.dropna(axis=1, how='all')
     gt = gt.dropna(axis=1, how='all')
     assert gt.shape==df.shape
@@ -265,8 +267,19 @@ def check_result(df, gt, row, convert_to_date=True):
     gt = gt.sort_values(by=df.columns.tolist()).reset_index(drop=True)
 
     if 'geometry' in df:  # Force NaN points to be equal
-         df['geometry'] = df['geometry'].apply(lambda x: shapely.geometry.point.Point(-1000, -1000) if pd.notnull(x) and pd.isnull(x.x) else x)
-         gt['geometry'] = gt['geometry'].apply(lambda x: shapely.geometry.point.Point(-1000, -1000) if pd.notnull(x) and pd.isnull(x.x) else x)
+         df['geometry'] = df['geometry'].apply(lambda x: shapely.geometry.point.Point(-1000, -1000) \
+                                               if pd.notnull(x) and not isinstance(x,str) and pd.isnull(x.x) else x)
+         gt['geometry'] = gt['geometry'].apply(lambda x: shapely.geometry.point.Point(-1000, -1000) \
+                                               if pd.notnull(x) and not isinstance(x,str) and pd.isnull(x.x) else x)
+
+    for c in df.columns:
+         if df[c].dtype != gt[c].dtype:
+              if pd.api.types.is_integer_dtype(df[c].dtype) and pd.api.types.is_string_dtype(gt[c].dtype) and \
+                gt[c].apply(lambda x: x.isdigit()).all():
+                   gt[c] = gt[c].apply(int)
+              elif pd.api.types.is_integer_dtype(gt[c].dtype) and pd.api.types.is_string_dtype(df[c].dtype) and \
+               df[c].apply(lambda x: x.isdigit()).all():
+                   df[c] = df[c].apply(int)
 
     # Sorting is done to account for rows that are sorted by date but where rows with same date are in different order
     pd.testing.assert_frame_equal(df, gt, check_dtype=False)
@@ -290,12 +303,12 @@ def check_load_for_datasets(datasets, skip, start_idx, source, query, nrows=None
         now = datetime.now().strftime("%d.%b %Y %H:%M:%S")
         print(f"{now} Testing {i+1} of {len(datasets)}: {srcName} {table_type} {datasets.iloc[i]['Year']} table")
 
+        date = datefcn(datasets.iloc[i], src, table_type) if datefcn else datasets.iloc[i]["Year"]
+
 		# Handle cases where URL is required to disambiguate requested dataset
-        ds_filter = src.filter(table_type, datasets.iloc[i]["Year"])
+        ds_filter = src.filter(table_type, date)
         url = datasets.iloc[i]['URL'] if len(ds_filter)>1 else None
         id = datasets.iloc[i]['dataset_id'] if len(ds_filter)>1 else None
-
-        date = datefcn(datasets.iloc[i], src, table_type) if datefcn else datasets.iloc[i]["Year"]
 
         try:
             table = src.load(table_type, date, pbar=False, nrows=nrows, 
@@ -315,7 +328,7 @@ def check_load_for_datasets(datasets, skip, start_idx, source, query, nrows=None
             update_outages(outages_file, datasets.iloc[i], True, e)
             caught_exceptions.append(e)
             continue
-        except:
+        except Exception as e:
             raise
         
         if len(table.table)==0: 

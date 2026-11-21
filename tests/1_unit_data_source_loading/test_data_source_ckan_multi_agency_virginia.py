@@ -50,7 +50,8 @@ def gt(check_for_dataset, row):
     df = pd.DataFrame(json['result']['records'])
     df = df[[x for x in df.columns if not x.startswith('_')]]
 
-    date_cols = [x['id'] for x in json['result']["fields"] if x["type"] in ['timestamp','date']]
+    date_cols = {x['id'] for x in json['result']["fields"] if x["type"] in ['timestamp','date']}
+    date_cols.add(row['date_field'])
 
     for d in date_cols:
         df[d] = datetime_parser.to_datetime(df[d], unit="ms")

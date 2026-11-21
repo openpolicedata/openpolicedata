@@ -7,7 +7,7 @@ if __name__ == "__main__":
 from openpolicedata import defs, data_loaders, datetime_parser, Source
 from test_utils import check_result
 
-source = 'Jacksonville'
+source = 'Lansing'
 table = defs.TableType.SHOOTINGS
 
 @pytest.fixture(scope='module')
@@ -32,6 +32,8 @@ def gt(check_for_dataset, gt_raw, row):
         return None
     df = gt_raw.copy()
     df[row['date_field']] = datetime_parser.to_datetime(df[row['date_field']])
+
+    assert len(df)>0
 
     return df
 
@@ -59,27 +61,30 @@ def test_get_count_year_date_filter(check_for_dataset, gt, src, row):
     if not check_for_dataset(source, table):
         return
     
-    date = ['2024-04-01', '2025-11-01']
+    date = ['2011-03-01', '2019-11-01']
     count = src.get_count(table, date, force=True)
 
     gt_date = data_loaders.data_loader._clean_date_input(date)
     test = (gt[row['date_field']]>=gt_date[0]) & (gt[row['date_field']]<gt_date[1]+pd.Timedelta(1, unit='D'))
+    assert test.sum()>0
+
     assert count == test.sum()
 
 def test_load(check_for_dataset, gt, row, src):
     if not check_for_dataset(source, table):
         return
     
-    date = ['2024-04-01', '2025-11-01']
+    date = ['2011-03-01', '2019-11-01']
     offset = 1
     nrows = 2
     
     gt_date = data_loaders.data_loader._clean_date_input(date)
-    gt = gt[(gt[row['date_field']]>=gt_date[0]) & (gt[row['date_field']]<gt_date[1]+pd.Timedelta(1, unit='D'))] if gt_date!='MULTIPLE' else gt
+    gt = gt[(gt[row['date_field']]>=gt_date[0]) & (gt[row['date_field']]<gt_date[1]+pd.Timedelta(1, unit='D'))]
 
     gt = gt.iloc[offset:]
     gt = gt.head(nrows) if nrows else gt
+
+    assert len(gt)>0
     
     df = src.load(table, date=date, nrows=nrows, offset=offset).table
-    raise NotImplementedError('This currently fails due to bug in CSV loader. CSV loader needs fixed.')
     check_result(df, gt, row)
