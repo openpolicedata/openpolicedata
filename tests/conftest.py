@@ -51,6 +51,52 @@ def pytest_collection_modifyitems(config, items):
     # Run slow tests last
     items[:] = tests + slowtests
 
+def expand(id):
+    if not isinstance(id, list) and not isinstance(id, dict):
+        # This is either null or a string
+        return id
+
+    if not isinstance(id, list):
+        id = [id]
+
+    out = []
+    for x in id:
+        if isinstance(x, list):
+            out.append(expand(x))
+            continue
+        
+        files = x['files'] if 'files' in x else [None]
+        urls = x['urls'] if 'urls' in x else [None]
+        sheets = x['sheets'] if 'sheets' in x else None
+        on = x['on'] if 'on' in x else None
+
+        files = [files] if isinstance(files, str) else files
+        urls = [urls] if isinstance(urls, str) else urls
+        sheets = [sheets] if isinstance(sheets, str) else sheets
+
+        # All arrays should be length 1 or otherwise the same length
+        n = max(len(files), len(urls))
+        assert len(files) in [1,n] and len(urls) in [1,n]
+
+        # Repeat length 1 arrays to be length n
+        files = [files[0] for _ in range(n)] if len(files)==1 else files
+        urls = [urls[0] for _ in range(n)] if len(urls)==1 else urls
+
+        for u, f in zip(urls, files):
+            d = {}
+            if u:
+                d['url'] = u.strip()
+            if f:
+                d['file'] = f.strip()
+            if sheets:
+                d['sheets'] = sheets
+            if on:
+                d['on'] = on
+
+            out.append(d)
+
+    return out
+
 
 # Define fixtures for each command line option
 
@@ -99,8 +145,33 @@ def datasets(request, all_datasets, use_changed_rows, outages, req_csvfile):
     return ds
 
 @pytest.fixture(scope='session')
-def is_excel(datasets):
-    return datasets['DataType']=='Excel'
+def is_combined(datasets):
+    def is_combined_dataset(dataset):
+        dataset = expand(dataset)
+        if isinstance(dataset, list):
+            if isinstance(dataset[0], list):
+                return True
+            else:
+                firstfile = dataset[0]['file'] if 'file' in dataset[0] else None
+                for x in dataset:
+                    if 'url' in x:
+                        return True
+                    
+                    file = x['file'] if 'file' in x else None
+                    if file!=firstfile:  # There is more than 1 file case
+                        return True
+
+        return False
+
+    return datasets['dataset_id'].apply(is_combined_dataset)
+
+@pytest.fixture(scope='session')
+def is_excel(datasets, is_combined):
+    return (datasets['DataType']=='Excel') & (~is_combined)
+
+@pytest.fixture(scope='session')
+def is_csv(datasets, is_combined):
+    return (datasets['DataType']=='CSV') & (~is_combined)
 
 @pytest.fixture(scope='session')
 def is_api(datasets):
