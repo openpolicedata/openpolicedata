@@ -538,6 +538,15 @@ def to_datetime(dates, ignore_errors=False, *args, **kwargs):
     if isinstance(dates, str):
         dates = dates.strip()
         dates = re.sub(r'\s+',' ',dates)
+    elif isinstance(dates, pd.Series) and pd.api.types.is_numeric_dtype(dates) and dates.max()<12320000:
+        # This likely a date in MMDDYYYY format
+        month = np.floor(dates/1e6).astype(int)
+        rem = dates - month*1e6
+        day = np.floor(rem/1e4).astype(int)
+        if day.max()<32:
+            year = (rem - day*1e4).astype(int)
+            if year.min()>=1900 and year.max()<=datetime.datetime.now().year:
+                return pd.to_datetime({'year':year, 'month':month,'day':day})
 
     if isinstance(dates, pd.DataFrame) and \
         (dates.isnull().any().any() or dates.apply(lambda x: isinstance(x,str)).any()):
@@ -568,11 +577,12 @@ def to_datetime(dates, ignore_errors=False, *args, **kwargs):
         try:
             dates[day_col] = dates[day_col].apply(lambda x: x.strip()[:-2] if  isinstance(x,str) and re.search(r'\d+(th|st|nd|rd)',x) else x)
             dts = pd.to_datetime(dates)
-            if dts.isnull().all():
-                return dates.apply(to_datetime_local, axis=1)
-            else:
-                return dts
-        except:
+            update = dates.isnull().sum(axis=1).between(0,3,inclusive='neither')
+            if update.any():
+                dts = dts.astype('object') # enable holding multiple types
+                dts[update] = dates.loc[update,:].apply(to_datetime_local, axis=1)
+            return dts
+        except Exception as e:
             # Adding this to put breakpoint here to catch errors. This try/except should be removed in the future
             raise
 
