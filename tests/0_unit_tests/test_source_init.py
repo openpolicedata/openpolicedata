@@ -7,7 +7,6 @@ from openpolicedata import data
 from openpolicedata import exceptions
 import openpolicedata as opd
 
-import pathlib
 import sys
 
 def test_source_bad_source_name():

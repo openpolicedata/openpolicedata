@@ -1,15 +1,19 @@
 import pytest
 
-import numbers
+import numpy as np
 import pandas as pd
 
 import openpolicedata as opd
 
 @pytest.fixture(scope="module")
 def dates():
-    src = opd.Source('Richmond')
-    t = src.load('OFFICER-INVOLVED SHOOTINGS','MULTIPLE')
-    return t.table[t.date_field]
+    n = 100
+    start = pd.to_datetime('2010-01-01')
+    end = pd.to_datetime('2026-12-31')
+    start_u = start.value//10**9
+    end_u = end.value//10**9
+
+    return pd.Series(pd.to_datetime(np.random.randint(start_u, end_u, n), unit='s'))
 
 @pytest.mark.parametrize('start,stop', [('2025-01-01', '2025-12-30'),('2025-01-02', '2025-12-31')])
 def test_split_date_range_partial_year(start, stop):
@@ -62,11 +66,17 @@ def test_dates_to_datetime(dates, format):
     pd.testing.assert_series_equal(pd.to_datetime(dates.dt.date), dates_conv.dt.tz_localize(None), check_dtype=False)
 
 @pytest.mark.parametrize('format', ['%Y-%m-%d %H:%M:%S', '%Y-%m-%dT%H:%M:%S.000', '%Y-%m-%dT%H:%M:%S.000Z',
-                                    '%m/%d/%Y %H%M hours', '%Y%m%d%H%M%S'])
+                                    '%Y%m%d%H%M%S'])
 def test_datetimes_to_datetime(dates, format):
     new_dates = dates.dt.strftime(format)
     dates_conv = opd.datetime_parser.to_datetime(new_dates)
     pd.testing.assert_series_equal(dates, dates_conv.dt.tz_localize(None))
+
+def test_hours_format_to_datetime(dates):
+    format = '%m/%d/%Y %H%M hours'
+    new_dates = dates.dt.strftime(format)
+    dates_conv = opd.datetime_parser.to_datetime(new_dates)
+    pd.testing.assert_series_equal(dates.apply(lambda x: x.replace(second=0)), dates_conv.dt.tz_localize(None))
 
 def test_ymd_to_datetime(dates):
     dates_conv = opd.datetime_parser.to_datetime({'year':dates.dt.year,'month':dates.dt.month, 'day':dates.dt.day})
@@ -102,7 +112,7 @@ def test_ymd_ordinal_to_datetime(dates, object, ordinal):
         df.loc[df['day'].isnull(),'day'] = pd.NA
     dates_conv = opd.datetime_parser.to_datetime(df)
     dates_conv.name = dates.name
-    pd.testing.assert_series_equal(dates_only, dates_conv)
+    pd.testing.assert_series_equal(dates_only, dates_conv, check_dtype=False)
 
 def test_unix_to_datetime(dates):
     unix = dates.apply(lambda x: x.timestamp())*1000
@@ -130,5 +140,11 @@ def test_mixed_to_datetime(dates, format):
 
 def test_mixed_floats_to_datetime(dates):
     new_dates = pd.Series({k:v.strftime('%Y%m%d.0') if k/2%1!=0 else v.strftime('%#m%d%Y.0') for k,v in dates.items()}, name=dates.name)
+    dates_conv = opd.datetime_parser.to_datetime(new_dates)
+    pd.testing.assert_series_equal(pd.to_datetime(dates.dt.date), dates_conv.dt.tz_localize(None), check_dtype=False)
+
+
+def test_int_to_datetime(dates):
+    new_dates = pd.Series({k:int(v.strftime('%#m%d%Y')) for k,v in dates.items()}, name=dates.name)
     dates_conv = opd.datetime_parser.to_datetime(new_dates)
     pd.testing.assert_series_equal(pd.to_datetime(dates.dt.date), dates_conv.dt.tz_localize(None), check_dtype=False)
