@@ -10,6 +10,7 @@ import pandas as pd
 
 from test_utils import check_result
 
+# NOTE: This dataset is more challenging to count rows because there are newline characters in some of the data
 source = 'Jacksonville'
 table = defs.TableType.SHOOTINGS
 

@@ -8,8 +8,7 @@ import urllib
 import warnings
 from zipfile import ZipFile
 
-from .data_loader import Data_Loader, str2json, download_zip_and_extract, _url_error_msg, get_legacy_session, _filter_dataframe, _clean_date_input
-from ..datetime_parser import to_datetime
+from .data_loader import Data_Loader, str2json, download_zip_and_extract, _url_error_msg, get_legacy_session, _filter_dataframe, _clean_date_input, _dates_to_unique_years
 from ..exceptions import OPD_DataUnavailableError
 from .. import httpio, log
 
@@ -411,11 +410,6 @@ class Csv(Data_Loader):
             if pd.isnull(self.date_field):
                 raise ValueError("No date field provided to access date information")
             df = self.load()
-            if self.date_field.lower()=="year":
-                years = df[self.date_field].unique()
-            else:
-                date_col = to_datetime(df[self.date_field], ignore_errors=True)
-                years = list(date_col.dt.year.dropna().unique())
-            years.sort()
-            return [int(x) for x in years]
+
+            return _dates_to_unique_years(df[self.date_field])
 

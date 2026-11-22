@@ -682,6 +682,9 @@ def to_datetime(dates, ignore_errors=False, *args, **kwargs):
                     raise
                 
                 return pd.to_datetime(f'{year}{month}{day}')
+            elif isinstance(dates, pd.Series) and 'Unknown datetime string format, unable to parse: MISSING DATE' in str(e):
+                dates[dates=='MISSING DATE'] = pd.NaT
+                return to_datetime(dates, ignore_errors=ignore_errors, *args, **kwargs)
             elif isinstance(dates, pd.Series):
                 return dates.apply(lambda x: to_datetime(x, ignore_errors=ignore_errors, *args, **kwargs))
             else:
@@ -745,6 +748,9 @@ def to_datetime(dates, ignore_errors=False, *args, **kwargs):
                     dates.iloc[:,2][dates.iloc[:,2].notnull()].apply(lambda x: isinstance(x, numbers.Number) or is_str_number(x) or \
                     re.search(r'\d+(th|st|nd|rd)',x) is not None).all())):
                 raise NotImplementedError("This should no longer be reachable. Remove in a future release")
+            elif isinstance(dates, pd.Series) and 'time data "MISSING DATE"' in str(e):
+                    dates[dates=='MISSING DATE'] = pd.NaT
+                    return to_datetime(dates, ignore_errors=ignore_errors, *args, **kwargs)
             elif isinstance(dates, pd.Series):
                 kwargs.pop('format', None)
                 kwargs.pop('errors', None)

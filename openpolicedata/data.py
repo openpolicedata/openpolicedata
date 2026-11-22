@@ -912,21 +912,30 @@ class Source:
         '''
         df = self.__find_datasets(table_type, datasets)
 
-        cur_year = datetime.now().year
-        all_years = list(df["Year"])
-        years = {x for x in all_years if isinstance(x,numbers.Number) or x==defs.NA}
-        for k in [k for k,x in enumerate(all_years) if x==defs.MULTI]:
-            row = df.iloc[k]
+        skip = []
+        years = set()
+        has_min_version_error = True
+        for k,row in df.iterrows():
             try:
                 _check_version(row)
+                has_min_version_error = False
             except (exceptions.OPD_FutureError,exceptions.OPD_MinVersionError) as e:
-                if len(years)>0:
-                    # Only throw error if this is on the only dataset so far
-                    continue
-                else:
-                    raise e
+                skip.append(k)
+                continue
             except:
                 raise
+
+            if isinstance(row['Year'] ,numbers.Number) or row['Year']==defs.NA:
+                years.add(row['Year'])
+
+        if has_min_version_error:
+            _check_version(df.loc[skip[0]]) # rethrow error
+
+        cur_year = datetime.now().year
+        for k in [k for k,x in enumerate(list(df["Year"])) if x==defs.MULTI]:
+            if k in skip:
+                continue
+            row = df.iloc[k]  
             url = row["URL"]
             date_field = row["date_field"] if pd.notnull(row["date_field"]) else None
             

@@ -148,3 +148,15 @@ def test_int_to_datetime(dates):
     new_dates = pd.Series({k:int(v.strftime('%#m%d%Y')) for k,v in dates.items()}, name=dates.name)
     dates_conv = opd.datetime_parser.to_datetime(new_dates)
     pd.testing.assert_series_equal(pd.to_datetime(dates.dt.date), dates_conv.dt.tz_localize(None), check_dtype=False)
+
+def test_missing_date(dates):
+    # Observed in Milwaukee Complaints data
+    new_dates = dates.astype('object')
+    gt = dates.copy()
+    missing = [0, len(new_dates)-1]
+    for k in missing:
+        new_dates.loc[k] = 'MISSING DATE'
+        gt.loc[k] = pd.NaT
+
+    dates_conv = opd.datetime_parser.to_datetime(new_dates)
+    pd.testing.assert_series_equal(dates_conv, gt)

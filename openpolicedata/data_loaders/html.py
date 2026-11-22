@@ -177,6 +177,8 @@ class Html(Data_Loader):
             list containing years in data set
         '''
 
+        raise NotImplementedError("This function has ever needed to be used and is untested")
+
         if not force:
             raise ValueError("Extracting the years of an HTML table requires reading the whole file in. In most cases, "+
                 "running load() with no arguments to load in the whole HTML table and manually finding the years will be more "

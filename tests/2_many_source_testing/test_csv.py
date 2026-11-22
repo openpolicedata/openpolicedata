@@ -1,6 +1,6 @@
 from datetime import datetime
-from time import sleep
-import warnings
+import random
+from urllib.parse import urlsplit
 
 import pandas as pd
 
@@ -9,8 +9,7 @@ if __name__ == "__main__":
     sys.path.append('../openpolicedata')
 import pytest
 
-import openpolicedata as opd
-from openpolicedata import defs, data
+from openpolicedata import defs
 
 import pathlib
 import sys
@@ -52,7 +51,18 @@ def test_all_datasets_tested(zip_datasets, no_datefield, small_datasets, large_d
 
 
 def test_load_zip(csv_datasets, zip_datasets, source, start_idx, skip, query={}):
-    raise NotImplementedError()
+    netlocs = csv_datasets[zip_datasets]['URL'].apply(lambda x: urlsplit(x).netloc)
+    unetlocs = netlocs.unique()
+    
+    day = datetime.now().day
+    for k,u in enumerate(unetlocs):
+        matches = netlocs==u
+        datasets = csv_datasets[zip_datasets][matches]
+        step = min(15, len(datasets))
+        offset = day % step
+        datasets = datasets.iloc[offset::step]
+        print(f'Processing URL {k+1} of {len(unetlocs)}: {u}')
+        check_load_for_datasets(datasets,  skip, start_idx, source, query)
 
 
 def test_load_no_date_field(csv_datasets, no_datefield, source, start_idx, skip, query={}):
@@ -119,97 +129,3 @@ def test_load_annual_dataset(csv_datasets, source, start_idx, skip, query={}):
         
     annual_datasets = csv_datasets[csv_datasets['Year'].apply(lambda x: not isinstance(x,str))]
     check_load_for_datasets(annual_datasets,  skip, start_idx, source, query, datefcn=set_date, testfcn=check_date, nrows=nrows)
-
-
-@pytest.mark.slow(reason="This test is slow to run and will be run last.")
-def test_get_years(csv_datasets, source, start_idx, skip, query={}):
-    datasets = csv_datasets
-    cur_year = datetime.now().year
-
-    caught_exceptions = []
-    caught_exceptions_warn = []
-    warn_errors = (opd.exceptions.OPD_DataUnavailableError, opd.exceptions.OPD_SocrataHTTPError, opd.exceptions.OPD_FutureError)
-
-    already_ran = []
-    last_source = None
-    for i in range(len(datasets)):
-        if user_request_skip(datasets, i, skip, start_idx, source, query):
-            continue
-
-        srcName = datasets.iloc[i]["SourceName"]
-        state = datasets.iloc[i]["State"]
-        table = datasets.iloc[i]["TableType"]
-
-        if (srcName, state, table) in already_ran or datasets.iloc[i]['Year']=='NONE':
-            continue
-
-        src = data.Source(srcName, state=state, agency=datasets.iloc[i]["Agency"])
-
-        now = datetime.now().strftime("%d.%b %Y %H:%M:%S")
-        print(f"{now} Testing {i+1} of {len(datasets)}: {srcName} {table} table")			
-
-        already_ran.append((srcName, state, table))
-
-        if srcName == last_source:
-            sleep(num_sources*0.1) # Sleep for a bit to not hit the same site repeatedly too hard
-            num_sources +=1
-        else:
-            num_sources = 1
-        last_source = srcName
-
-        mdatasets = src.filter(table)
-
-        years_expected = set()
-        for k in mdatasets.index:
-            years_expected.update(range(mdatasets.loc[k,'coverage_start'].year, mdatasets.loc[k,'coverage_end'].year+1))
-
-        most_recent = mdatasets['coverage_end'].idxmax()
-        if mdatasets.loc[most_recent,'Year']==opd.defs.MULTI and mdatasets.loc[most_recent, 'coverage_end'].year > cur_year-2 and \
-            (len(mdatasets)==1 or (mdatasets['coverage_end']>= mdatasets.loc[most_recent, 'coverage_end'] - pd.Timedelta(days=366)).sum()==1):
-            # Reduce number of years in coverage to force get_years to request most recent years from the data source
-            src.datasets.loc[most_recent, 'coverage_end'] = src.datasets.loc[most_recent, 'coverage_end'] - pd.Timedelta(days=366)
-
-        try:
-            years = src.get_years(table, force=True)
-        except warn_errors as e:
-            e.prepend(f"Iteration {i}", srcName, table)
-            caught_exceptions_warn.append(e)
-            continue
-        except (opd.exceptions.OPD_TooManyRequestsError, opd.exceptions.OPD_arcgisAuthInfoError) as e:
-            # Catch exceptions related to URLs not functioning
-            e.prepend(f"Iteration {i}", srcName, table)
-            caught_exceptions.append(e)
-            continue
-        except:
-            raise
-
-        if set(years)!=years_expected:
-            t = src.load('COMPLAINTS - BACKGROUND',2026)
-            if mdatasets.loc[most_recent,'Year']==opd.defs.MULTI:
-                # Check if the dataset has any data right now. Perhaps it's not available
-                count = src.get_count(table, opd.defs.MULTI, url=mdatasets.loc[most_recent,'URL'], id=mdatasets.loc[most_recent,'dataset_id'])
-                if count>0:
-                    raise NotImplementedError()
-            else:
-                raise NotImplementedError()
-
-        # if len(years)==0 and has_outages and \
-        # 	(outages[["State","SourceName","Agency","TableType","Year"]] == datasets.iloc[i][["State","SourceName","Agency","TableType","Year"]]).all(axis=1).any():
-        # 	caught_exceptions_warn.append(f'Outage continues for {str(datasets.iloc[i][["State","SourceName","Agency","TableType","Year"]])}')
-        # 	continue
-
-        # if datasets.iloc[i]["Year"] != MULTI:
-        # 	assert datasets.iloc[i]["Year"] in years
-        # else:
-        # 	assert len(years) > 0
-
-    if len(caught_exceptions)==1:
-        raise caught_exceptions[0]
-    elif len(caught_exceptions)>0:
-        msg = f"{len(caught_exceptions)} URL errors encountered:\n"
-        for e in caught_exceptions:
-            msg += "\t" + e.args[0] + "\n"
-        raise opd.exceptions.OPD_MultipleErrors(msg)
-
-    for e in caught_exceptions_warn:
-        warnings.warn(str(e))

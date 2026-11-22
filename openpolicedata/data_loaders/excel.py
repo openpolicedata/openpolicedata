@@ -4,8 +4,6 @@ import datetime
 from io import BytesIO
 import openpyxl
 import pandas as pd
-from pandas.api.types import is_numeric_dtype
-from pandas.api.types import is_datetime64_any_dtype as is_datetime
 from rapidfuzz import fuzz
 import re
 import requests
@@ -15,7 +13,7 @@ import warnings
 from xlrd.biffh import XLRDError
 from zipfile import ZipFile
 
-from .data_loader import Data_Loader, UrlIoContextManager, _url_error_msg, get_legacy_session, _filter_dataframe, _clean_date_input
+from .data_loader import Data_Loader, UrlIoContextManager, _url_error_msg, get_legacy_session, _filter_dataframe, _clean_date_input, _dates_to_unique_years
 from .. import dataset_id, log, httpio
 from ..exceptions import OPD_DataUnavailableError
 
@@ -740,10 +738,4 @@ class Excel(Data_Loader):
             if pd.isnull(self.date_field):
                 raise ValueError("No date field provided to access year information")
             df = self.load()
-            if is_datetime(df[self.date_field]):
-                years = list(df[self.date_field].dt.year.dropna().unique())
-            elif is_numeric_dtype(df[self.date_field]):
-                years = list(df[self.date_field].dropna().unique())
-            else:
-                raise TypeError("Unknown date column format")
-            return [int(x) for x in years]
+            return _dates_to_unique_years(df[self.date_field])
