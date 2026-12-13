@@ -148,7 +148,7 @@ def _filter_dataframe(df, date_field=None, date_filter=None, agency_field=None, 
 		logger.debug(f"Keeping values of column {agency_field} that are equal to {agency}")
 		df = df[df[agency_field]==agency]
 
-	if date_field and date_field not in df and len(m:=[x for x in df.columns if x.lower()==date_field.lower()])==1:
+	if pd.notnull(date_field) and date_field not in df and len(m:=[x for x in df.columns if x.lower()==date_field.lower()])==1:
 		date_field = m[0]
 
 	if pd.notnull(date_field):
@@ -156,18 +156,27 @@ def _filter_dataframe(df, date_field=None, date_filter=None, agency_field=None, 
 		if not is_year and pd.api.types.is_integer_dtype(df[date_field]):
 			is_year = ((df[date_field] >= 1900) & (df[date_field] <= 2200)).all()
 
-		if format_date and not is_year and not hasattr(df[date_field], "dt"):
-			with warnings.catch_warnings():
-				# Ignore future warning about how this operation will be attempted to be done inplace:
-				# In a future version, `df.iloc[:, i] = newvals` will attempt to set the values inplace instead of always setting a new array. 
-				# To retain the old behavior, use either `df[df.columns[i]] = newvals` or, if columns are non-unique, `df.isetitem(i, newvals)`
-				logger.debug(f"Converting values in column {date_field} to datetime objects")
+		if format_date and not hasattr(df[date_field], "dt"):
+			if is_year:
+				logger.debug(f"Converting values in column {date_field} to Period objects")
 				try:
-					df[date_field] = to_datetime(df[date_field], ignore_errors=True)
+					df[date_field] = df[date_field].apply(lambda x: pd.Period(str(x)) if pd.notnull(x) else pd.NaT)
 				except Exception as e:
 					if date_filter is not None:
-						raise ValueError(f"Unable to convert column {date_field} to a datetime. Date filter cannot be applied.")
+						raise ValueError(f"Unable to convert column {date_field} to a Period. Date filter cannot be applied.")
 					return df
+			else:
+				logger.debug(f"Converting values in column {date_field} to datetime objects")
+				with warnings.catch_warnings():
+					# Ignore future warning about how this operation will be attempted to be done inplace:
+					# In a future version, `df.iloc[:, i] = newvals` will attempt to set the values inplace instead of always setting a new array. 
+					# To retain the old behavior, use either `df[df.columns[i]] = newvals` or, if columns are non-unique, `df.isetitem(i, newvals)`
+					try:
+						df[date_field] = to_datetime(df[date_field], ignore_errors=True)
+					except Exception as e:
+						if date_filter is not None:
+							raise ValueError(f"Unable to convert column {date_field} to a datetime. Date filter cannot be applied.")
+						return df
 		
 	if date_filter is not None:
 		if pd.isnull(date_field):
@@ -186,8 +195,8 @@ def _filter_dataframe(df, date_field=None, date_filter=None, agency_field=None, 
 		elif _is_annual_date_query(date_filter):  # Requested full years
 			logger.debug(f"Column {date_field} has been identfied as a year column")
 			logger.debug(f"Keeping values of column {date_field} between {date_filter[0]} and {date_filter[1]}")
-			dates = df[date_field].apply(lambda x: int(x) if isinstance(x,str) and x.isdigit() else x)
-			df = df[dates.isin(range(date_filter[0].year, date_filter[1].year+1))]
+			date_filter = [pd.Period(x, freq='Y') for x in date_filter]
+			df = df[(df[date_field]>=date_filter[0]) & (df[date_field]<=date_filter[1])]
 		else:
 			raise ValueError(f"Column {date_field} has been identfied as a year column and cannot be filtered by dates: {date_filter}")
 

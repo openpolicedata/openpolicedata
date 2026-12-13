@@ -645,6 +645,13 @@ def to_datetime(dates, ignore_errors=False, *args, **kwargs):
                         dtstr+='0'
                     dtstr+=mmdd
                     return pd.to_datetime(dtstr)
+            elif isinstance(dates,str) and re.search(r'month must be in 1..12, not \d{2}: \d{4}/\d{2}', str(e)):
+                month = int(dates[:2])
+                day = int(dates[2:4])
+                year = int(dates[-2:])
+                if month==0 or day==0 or month>12 or day>31:
+                    raise
+                return pd.to_datetime(f'{month}/{day}/{year}')
             elif isinstance(dates, str) and 'Unknown datetime string format' in str(e):
                 # Try to parse...
                 # Find date
@@ -652,6 +659,8 @@ def to_datetime(dates, ignore_errors=False, *args, **kwargs):
                 if not m:
                     if (m:=re.search(r'(\d{4})\sQ(\d)', dates)):
                         return pd.Period(freq='Q', year=int(m.group(1)), quarter=int(m.group(2)))
+                    elif dates in ['-','/','']: # Empty
+                        return pd.NaT
                     raise
 
                 datestr = m.group()
@@ -686,7 +695,14 @@ def to_datetime(dates, ignore_errors=False, *args, **kwargs):
                 dates[dates=='MISSING DATE'] = pd.NaT
                 return to_datetime(dates, ignore_errors=ignore_errors, *args, **kwargs)
             elif isinstance(dates, pd.Series):
-                return dates.apply(lambda x: to_datetime(x, ignore_errors=ignore_errors, *args, **kwargs))
+                def f(x):
+                    try:
+                        return to_datetime(x, ignore_errors=ignore_errors, *args, **kwargs)
+                    except:
+                        if ignore_errors:
+                            return x
+                        raise
+                return dates.apply(f)
             else:
                 raise
         except ValueError as e:

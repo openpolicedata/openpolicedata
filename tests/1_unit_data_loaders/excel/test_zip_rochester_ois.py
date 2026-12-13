@@ -1,0 +1,80 @@
+import io
+import urllib.request
+import warnings
+from zipfile import ZipFile
+
+import pytest
+import sys
+
+import pandas as pd
+import urllib
+
+if __name__ == "__main__":
+	sys.path.append('../openpolicedata')
+from openpolicedata import data_loaders, defs, datetime_parser
+import pandas as pd
+
+from test_utils import check_result
+
+source = 'Rochester'
+table = defs.TableType.SHOOTINGS
+
+@pytest.fixture(scope='module')
+def row(datasets):
+    row = datasets[(datasets['SourceName']==source) & (datasets['TableType']==table)]
+    assert len(row)==1
+    return row.iloc[0]
+
+
+@pytest.fixture(scope='module')
+def gt_raw(check_for_dataset, row):
+    if not check_for_dataset(source, table):
+        return None
+
+    with urllib.request.urlopen(row['URL']) as fp, ZipFile(io.BytesIO((fp.read())), 'r') as z:
+        assert row['dataset_id'] in z.namelist()
+        xl = pd.ExcelFile(io.BytesIO(z.read(row['dataset_id'])))
+    
+    df = pd.read_excel(xl)
+
+    df = df.drop(columns=df.columns[1])
+    df = df.dropna(axis=0, how='all')
+    df = df[~df.iloc[:,0].str.contains('Shootings')]
+
+    return df
+
+
+@pytest.fixture(scope='module')
+def gt(check_for_dataset, gt_raw, row):
+    if not check_for_dataset(source, table):
+        return None
+    
+    df = gt_raw.copy()
+    df[row['date_field']] = datetime_parser.to_datetime(df[row['date_field']], unit="ms")
+
+    return df
+
+@pytest.fixture(scope='module')
+def loader(row):
+    return data_loaders.Excel(url=row['URL'], date_field=row['date_field'], data_set=row['dataset_id'])
+
+
+@pytest.mark.parametrize('date', [None, 2018])
+@pytest.mark.parametrize('nrows', [None, 2])
+@pytest.mark.parametrize('offset', [0, 1])
+def test_load(check_for_dataset, gt, row, loader, date, nrows, offset):
+    if not check_for_dataset(source, table):
+        return
+    
+    gt_date = data_loaders.data_loader._clean_date_input(date)
+    if gt_date:
+        gt_date = [pd.to_datetime(x) for x in gt_date]
+        gt = gt[(gt[row['date_field']]>=gt_date[0]) & (gt[row['date_field']]<gt_date[1]+pd.Timedelta(1, unit='D'))]
+
+    gt = gt.iloc[offset:]
+    gt = gt.head(nrows) if nrows else gt
+
+    assert len(gt)>0
+
+    df = loader.load(date=date, nrows=nrows, offset=offset)
+    check_result(df, gt, row)

@@ -1,6 +1,7 @@
 from datetime import datetime
 import glob
 import time
+import numpy as np
 import pandas as pd
 import os
 import re
@@ -231,24 +232,11 @@ def is_file(datasets, i):
 	return datasets.iloc[i]["DataType"] in ["CSV","Excel",'HTML']
 
 
-def load_data(src, table_type, year, agency, nrows, url, id, caught_exceptions_warn):
-	table = None
-	try:
-		table = src.load(table_type, year, 
-						agency=agency, pbar=False, 
-						nrows=nrows, 
-						url=url, id=id)
-	except (opd.exceptions.OPD_DataUnavailableError, opd.exceptions.OPD_SocrataHTTPError) as e:
-		caught_exceptions_warn.append(e)
-	except:
-		raise
-
-	return table
-
 def check_result(df, gt, row, convert_to_date=True):
     assert len(gt)>0, 'Ground truth is empty. Unintentionally filtered for empty table'
     if convert_to_date and pd.notnull(row['date_field']):
-        df[row['date_field']] = opd.datetime_parser.to_datetime(df[row['date_field']])
+        if not isinstance(df[row['date_field']].dtype, pd.PeriodDtype):
+            df[row['date_field']] = opd.datetime_parser.to_datetime(df[row['date_field']])
 
         if not isinstance(df[row['date_field']].dtype, pd.PeriodDtype):
             df[row['date_field']] = df[row['date_field']].dt.tz_localize(None)
@@ -263,8 +251,19 @@ def check_result(df, gt, row, convert_to_date=True):
     df = df.apply(lambda x: x.apply(lambda y: str(y) if isinstance(y,dict) else y))
     gt = gt.apply(lambda x: x.apply(lambda y: str(y) if isinstance(y,dict) else y))
 
-    df = df.sort_values(by=df.columns.tolist()).reset_index(drop=True)
-    gt = gt.sort_values(by=df.columns.tolist()).reset_index(drop=True)
+    sort_cols = []
+    for c in df.columns:
+        if pd.api.types.is_object_dtype(df.dtypes[c]) and \
+                (
+                     (df[c].apply(lambda x: isinstance(x,int)).any() and df[c].apply(lambda x: isinstance(x,str)).any()) or \
+                     (gt[c].apply(lambda x: isinstance(x,int)).any() and gt[c].apply(lambda x: isinstance(x,str)).any())
+                ):
+            # Combo of int and str cannot be sorted
+            continue
+        sort_cols.append(c)
+        
+    df = df.sort_values(by=sort_cols).reset_index(drop=True)
+    gt = gt.sort_values(by=sort_cols).reset_index(drop=True)
 
     if 'geometry' in df:  # Force NaN points to be equal
          df['geometry'] = df['geometry'].apply(lambda x: shapely.geometry.point.Point(-1000, -1000) \
@@ -274,12 +273,15 @@ def check_result(df, gt, row, convert_to_date=True):
 
     for c in df.columns:
          if df[c].dtype != gt[c].dtype:
-              if pd.api.types.is_integer_dtype(df[c].dtype) and pd.api.types.is_string_dtype(gt[c].dtype) and \
-                gt[c].apply(lambda x: x.isdigit()).all():
-                   gt[c] = gt[c].apply(int)
-              elif pd.api.types.is_integer_dtype(gt[c].dtype) and pd.api.types.is_string_dtype(df[c].dtype) and \
-               df[c].apply(lambda x: x.isdigit()).all():
-                   df[c] = df[c].apply(int)
+            if pd.api.types.is_integer_dtype(df[c].dtype) and pd.api.types.is_string_dtype(gt[c].dtype) and \
+                    gt[c].apply(lambda x: x.isdigit()).all():
+                gt[c] = gt[c].apply(int)
+            elif pd.api.types.is_integer_dtype(gt[c].dtype) and pd.api.types.is_string_dtype(df[c].dtype) and \
+                    df[c].apply(lambda x: x.isdigit()).all():
+                df[c] = df[c].apply(int)
+            elif isinstance(df[c].dtype, pd.Float64Dtype) and not isinstance(gt[c].dtype, pd.Float64Dtype) and \
+                pd.api.types.is_float_dtype(gt[c].dtype):
+                gt[c] = gt[c].astype('Float64')
 
     # Sorting is done to account for rows that are sorted by date but where rows with same date are in different order
     pd.testing.assert_frame_equal(df, gt, check_dtype=False)

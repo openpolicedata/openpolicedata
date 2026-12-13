@@ -2,6 +2,7 @@ import calendar
 import copy
 import datetime
 from io import BytesIO
+import numbers
 import openpyxl
 import pandas as pd
 from rapidfuzz import fuzz
@@ -14,7 +15,7 @@ from xlrd.biffh import XLRDError
 from zipfile import ZipFile
 
 from .data_loader import Data_Loader, UrlIoContextManager, _url_error_msg, get_legacy_session, _filter_dataframe, _clean_date_input, _dates_to_unique_years
-from .. import dataset_id, log, httpio
+from .. import dataset_id, log, httpio, datetime_parser
 from ..exceptions import OPD_DataUnavailableError
 
 logger = log.get_logger()
@@ -78,9 +79,9 @@ class Excel(Data_Loader):
                     elif file_in_zip not in z.namelist():
                         raise ValueError(f'Unable to find file {file_in_zip} in {self.url}')
 
-                    self.excel_file = pd.ExcelFile(BytesIO(z.read(file_in_zip)))
+                    self.excel_file = get_excel_file(BytesIO(z.read(file_in_zip)))
             else:
-                self.excel_file = pd.ExcelFile(self.url)
+                self.excel_file = get_excel_file(self.url)
         except urllib.error.HTTPError as e:
             if str(e) in ["HTTP Error 406: Not Acceptable", 'HTTP Error 403: Forbidden']:
                 # 406 error: https://stackoverflow.com/questions/34832970/http-error-406-not-acceptable-python-urllib2
@@ -100,15 +101,12 @@ class Excel(Data_Loader):
                     'Sec-Fetch-User': '?1',
                 }
                 for k, h in enumerate([headers, headers2]):
-                    r = requests.get(self.url, stream=True, headers=h)
                     try:
-                        r.raise_for_status()
+                        self.excel_file = get_excel_file(self.url, storage_options=h)
                         break
                     except:
                         if k==1:
                             raise
-                file_like = BytesIO(r.content)
-                self.excel_file = pd.ExcelFile(file_like)
             else:
                 raise OPD_DataUnavailableError(*e.args, _url_error_msg.format(self.url))
         except urllib.error.URLError as e:
@@ -197,7 +195,10 @@ class Excel(Data_Loader):
         '''
 
         logger.debug(f"Calculating row count for {self.url}")
-        if self._last_count is not None and self._last_count[0]==(self.url, date, agency):
+
+        date = _clean_date_input(date)
+
+        if self._last_count is not None and self._last_count[0]==(date, agency):
             logger.debug("Request matches previous count request. Returning saved count.")
             return self._last_count[1]
         elif force:
@@ -279,94 +280,14 @@ class Excel(Data_Loader):
         '''
 
         logger.debug(f"Loading file from {self.url}")
-        nrows_read = offset+nrows if nrows is not None else None
         sheets, has_year_sheets = self.__get_sheets()
 
         date = _clean_date_input(date)
 
         if has_year_sheets:
-            date_sheets = date
-            if date_sheets==None:
-                date_sheets = list(sheets.keys())
-                date_sheets.sort()
-                date_sheets = [date_sheets[0], date_sheets[-1]]
-
-            table = pd.DataFrame()
-            cols_added = 0
-            for y in range(date_sheets[0], date_sheets[1]+1):
-                if y in sheets:
-                    logger.debug(f"Loading data from sheet {sheets[y]}")
-                    with warnings.catch_warnings():
-                        warnings.filterwarnings("ignore", category=UserWarning, message='Data validation extension is not supported')
-                        df = pd.read_excel(self.excel_file, nrows=nrows_read, sheet_name=sheets[y])
-
-                    df = self.__clean(df, sheets[y], has_year_sheets)
-
-                    if len(table)==0:
-                        table = df
-                        col_matches = [[k] for k in range(len(df.columns))]
-                    else:
-                        if not df.columns.equals(table.columns):
-                            # Conditional for preventing column names from being too different
-                            if len(df.columns)+cols_added == len(table.columns) and \
-                                (df.columns == table.columns[:len(df.columns)]).sum()>=len(df.columns)-3-cols_added:
-                                # Try to find a typo
-                                for m in [j for j in range(len(df.columns)) if table.columns[j]!=df.columns[j]]:
-                                    for k in col_matches[m]:
-                                        if table.columns[k]==df.columns[m]:
-                                            break
-
-                                        if fuzz.ratio(table.columns[k], df.columns[m]) > 80 or \
-                                            fuzz.token_sort_ratio(table.columns[k], df.columns[m])>90:
-                                            warnings.warn(f"Identified difference in column names when combining sheets {sheets[y-1]} and {sheets[y]}. " + 
-                                                f"Column names are '{table.columns[k]}' and '{df.columns[m]}'. This appears to be a typo. " + 
-                                                f"These columns are assumed to be the same and will be combined as column '{table.columns[k]}'")
-                                            df.columns = [table.columns[k] if j==m else df.columns[j] for j in range(len(df.columns))]
-                                            break
-                                    else:
-                                        warnings.warn(f"Column '{table.columns[m]}' in current DataFrame does not match '{df.columns[m]}' in new DataFrame. "+ 
-                                            "When they are concatenated, both columns will be included.")
-                                        col_matches[m].append(len(table.columns))
-                                        cols_added+=1
-                                        # raise ValueError(f"Column {table.columns[k]} in table does not match {df.columns[k]} in df")
-                            else:
-                                raise ValueError("Columns don't match")
-                        logger.debug("Concatenating data from multiple year sheets")
-                        table = pd.concat([table, df], ignore_index=True)
-
-                    if nrows_read!=None and len(table)>=nrows_read:
-                        break
+            table = self.__load_year_sheet_spreadsheet(sheets, has_year_sheets, date, offset, nrows, logger, agency, format_date)
         else:
-            dfs = []
-            for s in (self.sheet if self.sheet else [None]):
-                if isinstance(s,str):
-                    s = s.strip()
-                    if '*' in s:
-                        p = s.replace('*','.*')
-                        s = [x for x in sheets if re.search(p,x)]
-                        assert len(s)==1
-                        s = s[0]
-                
-                self.__check_sheet(s, sheets)
-                sheet_name = 0 if s is None else s
-                logger.debug(f"Loading sheet: {sheet_name}")
-                table = pd.read_excel(self.excel_file, nrows=nrows_read, sheet_name=sheet_name)
-                dfs.append(table)
-            table = pd.concat(dfs, ignore_index=True)
-
-            if _first_time and \
-                self.url=='https://data-openjustice.doj.ca.gov/sites/default/files/dataset/2023-12/RIPA-Stop-Data-2022.zip':
-                # According to https://data-openjustice.doj.ca.gov/sites/default/files/dataset/2024-01/RIPA Dataset Read Me 2022.pdf,
-                # cases need to be added in that did not originally upload
-                with httpio.open(self.url) as fp:
-                    with ZipFile(fp) as z:
-                        df = pd.read_excel(BytesIO(z.read('12312022 Supplement RIPA SD.xlsx')))
-
-                df = df[df['AGENCY_NAME'].isin(table['AGENCY_NAME'].unique())]
-                if len(df)>0:
-                    table = pd.concat([table,df], ignore_index=True)
-
-            table = self.__clean(table)
+            table = self.__load_spreadsheet(sheets, date, offset, nrows, agency, format_date, _first_time)
 
         # Check for empty rows at the bottom
         num_empty = table.isnull().sum(axis=1)
@@ -382,16 +303,251 @@ class Excel(Data_Loader):
         # Clean up column names
         table.columns = [x.strip() if isinstance(x, str) else x for x in table.columns]
 
-        table = _filter_dataframe(table, date_field=self.date_field, date_filter=date, 
-            agency_field=self.agency_field, agency=agency, format_date=format_date)
-        
-        if offset>0:
-            rows_limit = nrows_read if nrows_read is not None and nrows_read<len(table) else len(table)
-            logger.debug(f"Extracting {rows_limit} rows starting at {offset}")
-            table = table.iloc[offset:rows_limit].reset_index(drop=True)
-        if nrows is not None and len(table)>nrows:
-            logger.debug(f"Extracting the first {nrows} rows")
-            table = table.head(nrows)
+        return table
+
+    def __load_spreadsheet(self, sheets, date, offset, nrows, agency, format_date, _first_time):
+        dfs = []
+        for s in (self.sheet if self.sheet else [None]):
+            if isinstance(s,str):
+                s = self.__clean_sheet_name(s, sheets)
+            
+            self.__check_sheet(s, sheets)
+            sheet_name = 0 if s is None else s
+            logger.debug(f"Loading sheet: {sheet_name}")
+            table = pd.read_excel(self.excel_file, sheet_name=sheet_name)
+            table = self.__dataset_specific_updates(table, _first_time)
+            _first_time = False
+            table = self.__remove_empty_rows_at_bottom(table)
+            table = self.__clean(table)
+            table = _filter_dataframe(table, date_field=self.date_field, date_filter=date, 
+                        agency_field=self.agency_field, agency=agency, format_date=format_date)
+
+            if offset>0:
+                currows = len(table)
+                table = table.iloc[offset:]
+                offset-=currows
+
+            if nrows is not None and offset<=0:
+                currows = len(table)
+                table = table.head(nrows)
+                nrows-=currows
+            
+            dfs.append(table)
+
+            if nrows is not None and nrows<=0:
+                break
+
+        table = pd.concat(dfs, ignore_index=True)
+
+        return table
+
+    def __dataset_specific_updates(self, table, _first_time):
+        if _first_time and \
+            self.url=='https://data-openjustice.doj.ca.gov/sites/default/files/dataset/2023-12/RIPA-Stop-Data-2022.zip':
+            df = self.__update_california_ripa(table)
+
+            if len(df)>0:
+                table = pd.concat([table,df], ignore_index=True)
+        elif self.url=='https://cdn.muckrock.com/foia_files/2022/05/13/2021_IA_Complaints.xlsx':
+            # Table is missing headers
+            first_row = table.columns.tolist()
+            table.columns = ['Date','Finding', 'Allegation','Outcome']
+            first_row = pd.Series({k:v for k,v in zip(table.columns, first_row)}).to_frame().T
+            table = pd.concat([first_row,table])
+        elif self.url=='https://cdn.muckrock.com/foia_files/2023/08/25/Open_records_IA.xlsx':
+            # Table is missing headers
+            first_row = table.columns.tolist()
+            table.columns = ['Date','Finding', 'Allegation']
+            first_row = pd.Series({k:v for k,v in zip(table.columns, first_row)}).to_frame().T
+            table = pd.concat([first_row,table])
+            is_date = table['Date'].apply(lambda x: pd.notnull(x) and (isinstance(x, datetime.datetime) or pd.isnull(x) or (isinstance(x,str) and '2022' in x)))
+            table = table[is_date]
+        elif self.url == 'https://cdn.muckrock.com/foia_files/2023/08/28/Law_Enforcement_Use_of_Force_FOIA.xlsx':
+            starts = table.iloc[:,0].apply(lambda x: isinstance(x,int) and (2000<x<3000))
+            starts = starts[starts].index
+            ends = table.iloc[:,0].apply(lambda x: isinstance(x,str) and x.startswith('Totals'))
+            ends = ends[ends].index[:len(starts)]
+            table = table.iloc[:ends[-1],1:]
+            df = pd.DataFrame()
+            for s,e in zip(starts,ends):
+                cols = df.columns.tolist()
+                cur_cols = table.iloc[s-1].tolist()
+                matches = [None for _ in cur_cols]
+                for k in range(len(cur_cols)):
+                    if cur_cols[k] in cols:
+                        matches[k] = cols.index(cur_cols[k])
+                # Look for imprecise matches
+                for k in range(len(cur_cols)):
+                    if pd.isnull(cur_cols[k]) or cur_cols[k]=='':
+                        # Set to first unmatched
+                        m = [k for k in range(len(cols)) if k not in matches]
+                        if len(m)>0:
+                            cur_cols[k] = cols[m[0]]
+                            matches[k] = m[0]
+                    if matches[k] is None:
+                        scores = [fuzz.ratio(x.lower(),cur_cols[k].lower()) if j not in matches else 0.0 for j,x in enumerate(cols)]
+                        if len(scores)>0 and max(scores)>80:
+                            matches[k] = [j for j,x in enumerate(scores) if x==max(scores)][0]
+                            cur_cols[k] = cols[matches[k]]
+                new = table.loc[s:e-1,:]
+                new.columns = cur_cols
+                new = new.dropna(axis=1, how='all')
+                df = pd.concat([df, new])
+            table = df
+        elif self.url=='https://cdn.muckrock.com/outbound_request_attachments/OmahaPoliceDepartment/87672/OIS202010-2019202.xlsx':
+            starts = table.iloc[:,0]=='IA #'
+            starts = starts[starts].index
+            addon = ''
+            colnames = []
+            for k in range(len(table.columns)):
+                if pd.notnull(table.loc[starts[0]-1, table.columns[k]]):
+                    addon = table.loc[starts[0]-1, table.columns[k]]+': '
+                colnames.append(addon+table.loc[starts[0], table.columns[k]])
+
+            table.columns = colnames
+            
+            starts = table['#'].apply(lambda x: pd.notnull(x) and (isinstance(x, numbers.Number)))
+            starts = starts[starts].index
+            table = table.dropna(axis=0, how='all')
+            for s in starts:
+                ilast = [s]
+                i=s+1
+                while i in table.index and pd.isnull(table.loc[i,'#']) and table.loc[i].notnull().any():
+                    # This is part of a prior row
+                    cols = table.loc[i].notnull()
+                    cols = cols[cols].index
+                    if len(cols)==1 and cols[0]=='OFFICER: NAME':
+                        # Officer was involved in incident from ilast
+                        table.loc[ilast,'OFFICER: NAME'] = table.loc[ilast[0],'OFFICER: NAME']+'; '+table.loc[i,'OFFICER: NAME']
+                        table.loc[i,'OFFICER: NAME'] = pd.NA
+                    else:
+                        raise NotImplementedError()
+
+                    i+=1
+
+            table = table.loc[starts]
+        elif self.url=='https://cdn.muckrock.com/foia_files/2024/01/02/ITEM_2_-_2022_UOF_BY_TYPE_OF_FORCE.xlsx':
+            table = table.iloc[:,:-2]
+            cols = table.columns.tolist()
+            cols[-2] = cols[-3]+' 2'
+            cols[-1] = cols[-3]+' 3'
+            table.columns = cols
+            
+        return table
+
+    def __clean_sheet_name(self, s, sheets):
+        s = s.strip()
+        if '*' in s:
+            p = s.replace('*','.*')
+            s = [x for x in sheets if re.search(p,x)]
+            assert len(s)==1
+            s = s[0]
+
+        return s
+
+    def __update_california_ripa(self, table):
+        # According to https://data-openjustice.doj.ca.gov/sites/default/files/dataset/2024-01/RIPA Dataset Read Me 2022.pdf,
+        # cases need to be added in that did not originally upload
+        with httpio.open(self.url) as fp:
+            with ZipFile(fp) as z:
+                df = pd.read_excel(BytesIO(z.read('12312022 Supplement RIPA SD.xlsx')))
+
+        df = df[df['AGENCY_NAME'].isin(table['AGENCY_NAME'].unique())]
+
+        return df
+    
+
+    def __load_year_sheet_spreadsheet(self, sheets, has_year_sheets, date, offset, nrows, logger, agency, format_date):
+        if date==None:
+            date_sheets = list(sheets.keys())
+            date_sheets.sort()
+            date_sheets = [date_sheets[0], date_sheets[-1]]
+        else:
+            date_sheets = [date[0].year, date[1].year]
+
+        table = pd.DataFrame()
+        cols_added = 0
+        for y in range(date_sheets[0], date_sheets[1]+1):
+            if y in sheets:
+                logger.debug(f"Loading data from sheet {sheets[y]}")
+                with warnings.catch_warnings():
+                    warnings.filterwarnings("ignore", category=UserWarning, message='Data validation extension is not supported')
+                    df = pd.read_excel(self.excel_file, sheet_name=sheets[y])
+
+                df = self.__clean(df, sheets[y], has_year_sheets)
+                df = self.__remove_empty_rows_at_bottom(df)
+                df = _filter_dataframe(df, date_field=self.date_field, date_filter=date, 
+                    agency_field=self.agency_field, agency=agency, format_date=format_date)
+
+                if offset>0:
+                    currows = len(df)
+                    df = df.iloc[offset:]
+                    offset-=currows
+
+                if nrows is not None and offset<=0:
+                    currows = len(df)
+                    df = df.head(nrows)
+                    nrows-=currows
+
+                if len(table)==0:
+                    table = df
+                    col_matches = [[k] for k in range(len(df.columns))]
+                else:
+                    if not df.columns.equals(table.columns):
+                        df, cols_added, col_matches = self.__fix_year_sheet_columns(df, table, col_matches, sheets, cols_added, y)
+
+                    logger.debug("Concatenating data from multiple year sheets")
+                    table = pd.concat([table, df], ignore_index=True)
+
+                if nrows is not None and nrows<=0:
+                    break
+
+        # Fix mixed datetime/time columns
+        for c in table.columns:
+            if pd.api.types.is_object_dtype(table.dtypes[c]) and all(x in set(table[c].apply(type)) for x in [datetime.datetime, datetime.time]):
+                table[c] = table[c].apply(lambda x: str(x) if pd.notnull(x) and not isinstance(x, numbers.Number) else x)
+        return table
+
+    def __fix_year_sheet_columns(self, df, table, col_matches, sheets, cols_added, year_col_name):
+        # Conditional for preventing column names from being too different
+        if len(df.columns)+cols_added == len(table.columns) and \
+            (df.columns == table.columns[:len(df.columns)]).sum()>=len(df.columns)-3-cols_added:
+            # Try to find a typo
+            for m in [j for j in range(len(df.columns)) if table.columns[j]!=df.columns[j]]:
+                for k in col_matches[m]:
+                    if table.columns[k]==df.columns[m]:
+                        break
+
+                    if fuzz.ratio(table.columns[k], df.columns[m]) > 80 or \
+                        fuzz.token_sort_ratio(table.columns[k], df.columns[m])>90:
+                        warnings.warn(f"Identified difference in column names when combining sheets {sheets[year_col_name-1]} and {sheets[year_col_name]}. " + 
+                            f"Column names are '{table.columns[k]}' and '{df.columns[m]}'. This appears to be a typo. " + 
+                            f"These columns are assumed to be the same and will be combined as column '{table.columns[k]}'")
+                        df.columns = [table.columns[k] if j==m else df.columns[j] for j in range(len(df.columns))]
+                        break
+                else:
+                    warnings.warn(f"Column '{table.columns[m]}' in current DataFrame does not match '{df.columns[m]}' in new DataFrame. "+ 
+                        "When they are concatenated, both columns will be included.")
+                    col_matches[m].append(len(table.columns))
+                    cols_added+=1
+                    # raise ValueError(f"Column {table.columns[k]} in table does not match {df.columns[k]} in df")
+        else:
+            raise ValueError("Columns don't match")
+
+        return df, cols_added, col_matches
+
+
+    def __remove_empty_rows_at_bottom(self, table):
+        # Check for empty rows at the bottom
+        num_empty = table.isnull().sum(axis=1)
+        empty_rows = num_empty==len(table.columns)
+        if empty_rows.any():
+            # Check if all rows after first empty row are empty or almost empty
+            empty_rows = empty_rows[empty_rows]
+            num_empty = num_empty.loc[empty_rows.index[0]:]
+            if ((num_empty / len(table.columns)) > 0.75).all():
+                logger.debug(f"Detected empty rows at the bottom of the table. Keeping the first {empty_rows.index[0]} rows")
+                table = table.head(empty_rows.index[0])
 
         return table
 
@@ -402,25 +558,28 @@ class Excel(Data_Loader):
 
 
     def __find_repeated_columns_names(self, df, first_col_row, last_col_row, sheet):
+        if not (df[df.columns[0]]==df.columns[0]).any():
+            return df
+        
         # Look for rows that are just the column names to find if there are multiple tables in the sheet
-        not_col_names = df.apply(lambda x: not all([y==first_col_row[k] or (pd.isnull(y) and pd.isnull(first_col_row[k])) for k,y in enumerate(x)]), axis=1)
+        is_col_names = df.apply(lambda x: all([y==first_col_row[k] or (pd.isnull(y) and pd.isnull(first_col_row[k])) for k,y in enumerate(x)]), axis=1)
 
-        if not_col_names.all():
+        if not is_col_names.any():
             return df
             
         if last_col_row:
             if self.url != 'https://cdn.muckrock.com/outbound_request_attachments/OmahaPoliceDepartment/87672/OIS202010-2019202.xlsx':
                 raise ValueError(f"Currently, this technique is tailored to the Omaha dataset not {self.url}. Please report this error.")
-            nextrows = [x+1 for x in not_col_names.index[~not_col_names]]
+            nextrows = [x+1 for x in is_col_names.index[is_col_names]]
             nextrow_check = df.loc[nextrows].apply(lambda x: all([y.lower()==last_col_row[k].lower() or (pd.isnull(y) and pd.isnull(last_col_row[k])) for k,y in enumerate(x)]), axis=1)
             if not nextrow_check.all():
                 raise ValueError("Unable to match all rows of multi-row header")
-            not_col_names.loc[nextrows] = False
+            is_col_names.loc[nextrows] = True
 
-            df = df[not_col_names]
+            df = df[~is_col_names]
 
             # Check columns that are above column headers
-            header_rows = [k for k,x in not_col_names.items() if not x]
+            header_rows = [k for k,x in is_col_names.items() if x]
             rem_rows = []
             rem_patterns = {}
             for x in header_rows:
@@ -490,11 +649,43 @@ class Excel(Data_Loader):
                         rem_rows.append(k)
 
             df = df.drop(index=rem_rows)
-        else:
-            df = df[not_col_names]
+            # Look for gaps between tables and/or tables that don't contain any data (including ones with a row that just says there is no data)
+            df = df[df.iloc[:,2:].notnull().any(axis=1)]
+        elif is_col_names.any():
+            # Check row before for divider row
+            prev_rows = [k-1 for k in is_col_names[is_col_names].index if k>0]
+            delete_rows = list(is_col_names[is_col_names].index)
+            for r in prev_rows:
+                if df.loc[r].isnull().all():
+                    pass # Handled below
+                elif df.loc[r].iloc[1:].isnull().all() and re.search(r'^20\d\d', df.loc[r].iloc[0]):
+                    # All values except first are null
+                    try:
+                        # Check if date
+                        datetime_parser.to_datetime(df.loc[r].iloc[0])
+                        continue
+                    except:
+                        # This is the title of the divider starting with the year
+                        delete_rows.append(r)
+                        r-=1
+                else:
+                    raise NotImplementedError()
 
-        # Look for gaps between tables and/or tables that don't contain any data (including ones with a row that just says there is no data)
-        df = df[df.iloc[:,2:].notnull().any(axis=1)]
+                while r>=0 and df.loc[r].isnull().all():
+                    delete_rows.append(r)
+                    r-=1
+
+            # Check row after to see if it just says there is no data in this section
+            next_rows = [k+1 for k in is_col_names[is_col_names].index if k<is_col_names.index[-1]]
+            for r in next_rows:
+                if df.loc[r].isnull().all() or \
+                    (df.loc[r].iloc[2:].isnull().all() and df.loc[r].iloc[:2].apply(lambda x: isinstance(x,str) and x.lower()=='none').any() and \
+                        (r==next_rows[-1] or r+1 in delete_rows)):
+                    # Row is empty or just indicates that there are no instances
+                    delete_rows.append(r)
+                elif df.loc[r].iloc[2:].isnull().all():
+                    raise NotImplementedError()
+            df = df.drop(index=delete_rows)
 
         return df
 
@@ -502,42 +693,70 @@ class Excel(Data_Loader):
     def __find_column_names(self, df, sheet_name):
         first_col_row = None
         sheet = None
+        UNNAMED = 'Unnamed'
 
         # Check if the entire column is null for any unnamed columns
-        unnamed_cols = [x for x in df.columns if pd.isnull(x) or 'Unnamed' in x]
-        delete_cols_tf = df[unnamed_cols].apply(lambda x: [pd.isnull(y) or (isinstance(y,str) and len(y.strip())==0) for y in x]).mean()==1  # Null or empty string
-        delete_cols = delete_cols_tf.index[delete_cols_tf]
-        if len(delete_cols)>0 and len(delete_cols)!=len(delete_cols_tf):
-            m = (~delete_cols_tf).sum()
-            if len(delete_cols_tf)<15 or (~delete_cols_tf[-m:]).sum()!=m>2:
+        unnamed_cols = [x for x in df.columns if pd.isnull(x) or UNNAMED in x]
+        is_empty_col = df[unnamed_cols].apply(lambda x: [pd.isnull(y) or (isinstance(y,str) and len(y.strip())==0) or y==0 for y in x]).mean()==1  # Null or empty string
+        empty_col_idx = is_empty_col.index[is_empty_col]
+        if len(empty_col_idx)>0 and not is_empty_col.all():
+            # At least one of unnamed cols is empty but not all
+            m = (~is_empty_col).sum()
+            if all(x in unnamed_cols for x in df.columns[-len(unnamed_cols):]) and \
+                is_empty_col.iloc[:-2].all() and not is_empty_col.iloc[-2:].any() and \
+                pd.api.types.is_numeric_dtype(df.dtypes.iloc[-1]) and \
+                pd.api.types.is_string_dtype(df.dtypes.iloc[-2]) and \
+                df[df.iloc[:,-2].isnull()].iloc[:,-1].isnull().all():
+                # Unnamed cols at right side of table. 2 non-empty columns at edge.
+                # Rightmost column only has data where 2nd from the left has data and might be counts
+                # Check if they are totals of other columns
+                has_data = df.iloc[:,-2:].notnull().all(axis=1)
+                possible_counts = df[has_data].iloc[:,-2:]
+                possible_counts = possible_counts[possible_counts.iloc[:,-1]>0]
+                # Columns with the word total are consistent with this being count column
+                possible_counts = possible_counts[~possible_counts.iloc[:,0].str.lower().str.contains('total')]
+                if len(possible_counts)>0:
+                    str_cols = [c for c in df.columns[:-3] if pd.api.types.is_string_dtype(df[c].dtype)]
+                    counts = {c:0 for c in str_cols}
+                    for label in possible_counts.iloc[:,0].tolist():
+                        label = label.replace('-','')
+                        label = re.sub(r'\(.+\)','', label).strip().lower()
+                        for c in str_cols:
+                            counts[c]+=df[c].str.lower().str.contains(label).sum()
+                    if max(counts.values())/len(df) < 0.5:
+                        raise NotImplementedError('Unable to parse table with potential totals columns')
+
+                    empty_col_idx = unnamed_cols
+            elif len(is_empty_col)<15 or (~is_empty_col[-m:]).sum()!=m>2:
                 raise NotImplementedError(f'Unable to parse columns in {self.url}')
-            # Only non-null unnamed columns are far to the right of the last named column
-            delete_cols_tf[-m:] = True
-            delete_cols = delete_cols_tf.index[delete_cols_tf]
-        elif len(unnamed_cols)>0 and len(delete_cols)==0 and all(['Unnamed' in x for x in df.columns[-len(unnamed_cols):]]) and \
+            else:
+                # Only non-null unnamed columns are far to the right of the last named column
+                is_empty_col[-m:] = True
+                empty_col_idx = is_empty_col.index[is_empty_col]
+        elif len(unnamed_cols)>0 and len(empty_col_idx)==0 and all([UNNAMED in x for x in df.columns[-len(unnamed_cols):]]) and \
             (df[df.columns[-len(unnamed_cols):]].notnull().sum()<=1).all():
-            # All unnamed columns have 0 or 1 non-null value
-            delete_cols = unnamed_cols
+            # All unnamed columns are on right side of table and have 0 or 1 non-null value
+            empty_col_idx = unnamed_cols
 
-        df = df.drop(columns=delete_cols).reset_index(drop=True)
+        df = df.drop(columns=empty_col_idx).reset_index(drop=True)
 
-        # Remove columns that will be deleted from unnamed_cols
-        unnamed_cols = [x for x in unnamed_cols if x not in delete_cols]
+        # Remove deleted columns from unnamed_cols
+        unnamed_cols = [x for x in unnamed_cols if x not in empty_col_idx]
         if len(unnamed_cols)==0:
             return df, df.columns, None, sheet  # All unnamed columns have been dealt with
         
-        if len(delete_cols)>0 and len(unnamed_cols)>0:
+        if len(empty_col_idx)>0 and len(unnamed_cols)>0:
             raise NotImplementedError(f"Unable to parse columns in {self.url}")
         
         # Find 1st unnamed column
-        for idx_unnamed, x in enumerate(df.columns):
-            if 'Unnamed' in x:
+        for first_idx_unnamed, x in enumerate(df.columns):
+            if UNNAMED in x:
                 break
         
-        if idx_unnamed==0 and len(unnamed_cols)==1 and all(x==k+1 for k,x in enumerate(df[unnamed_cols[0]])):
+        if first_idx_unnamed==0 and len(unnamed_cols)==1 and all(x==k+1 for k,x in enumerate(df[unnamed_cols[0]])):
             # First column is just row numbers
             df = df.iloc[:,1:]
-        elif idx_unnamed < 2 and all(['Unnamed' in x for x in df.columns[idx_unnamed:]]):
+        elif first_idx_unnamed < 2 and all([UNNAMED in x for x in df.columns[first_idx_unnamed:]]):
             # First row is likely just some information about the table
             # First columns are likely in first row of data
             col_row = 0
@@ -596,29 +815,27 @@ class Excel(Data_Loader):
 
             # Validate that columns match expected pattern
             for k, c in enumerate(df.columns):
-                if 'Unnamed' in c:
-                    if pd.isnull(df.loc[0,c]): # If the column name is empty, the first row should be part of the column name
+                if UNNAMED in c:
+                    if pd.isnull(df[c].iloc[0]): # If the column name is empty, the first row should be part of the column name
                         raise ValueError(f"Unexpected condition in column {c} where first row is null for url {self.url}")
-                elif pd.notnull(df.loc[0,c]):  # Both column name and 1st row have value. Column name is expected to be a merged column
-                    if k == len(df.columns) or 'Unnamed' not in df.columns[k+1]:
+                elif pd.notnull(df[c].iloc[0]):  # Both column name and 1st row have value. Column name is expected to be a merged column
+                    if k == len(df.columns) or UNNAMED not in df.columns[k+1]:
                         raise ValueError(f"Unexpected column pattern with columns {df.columns} and first row {df.iloc[0]} for url {self.url}")
                     
             # Merge 1st row with columns
             new_cols = []
             addon = ''
             for c in df.columns:
-                if pd.isnull(df.loc[0,c]):
+                if pd.isnull(df[c].iloc[0]):
                     addon = ''
                     new_cols.append(c)
-                elif c.lower().endswith('info'):
-                    addon = re.sub(r'[Ii]nfo', '', c).strip() + ' '
-                    new_cols.append(addon + df.loc[0,c])
                 else:
-                    new_cols.append(addon + df.loc[0,c])
+                    addon = re.sub(r'\s*info$','',c, flags=re.IGNORECASE)+': ' if UNNAMED not in c else addon
+                    new_cols.append(addon + df[c].iloc[0])
 
             df = df.copy() # Avoids any warnings from pandas
             df.columns = new_cols
-            df = df.iloc[1:]
+            df = df.iloc[1:]  # Remove 1st row that contained column name info
 
         if first_col_row is None:
             first_col_row = df.columns
@@ -632,10 +849,29 @@ class Excel(Data_Loader):
         all_months = [x.lower() for x in all_months]
         # Remove titles for multiple tables on 1 sheet. They are often a year + a description in the 1st column.
         possible_title_rows = (df.notnull().sum(axis=1)==1) & df.iloc[:,0].notnull()
-        for idx, val in df[possible_title_rows].iloc[:,0].items():
-            if not isinstance(val, str) or not (m:=re.search(r'^20\d\d\s([a-z\s]+$)', val, re.IGNORECASE)) or \
-                m.group(1).lower() in all_months:  # Ensure that string matches pattern and string after year is not a month
-                possible_title_rows.loc[idx] = False
+        if possible_title_rows.any():
+            def check_if_year(x):
+                return pd.notnull(x) and (
+                    (isinstance(x, numbers.Number) and x==round(x) and (2000<x<3000)) or \
+                    (isinstance(x, str) and x.strip().isdigit() and (2000<int(x)<3000))
+                )
+            is_year_num = df[~possible_title_rows].iloc[:,0].apply(check_if_year).mean()>0.5
+            str_startswith_year = df[~possible_title_rows].iloc[:,0].apply(lambda x: pd.notnull(x) and \
+                                        (isinstance(x, str) and re.search(r'^20\d\d', x) is not None)).mean()>0.5
+            if str_startswith_year:
+                str_year_format = df[~possible_title_rows].iloc[:,0].replace({r'\d':r'\\d',r'[A-Za-z]':r'\\L'}, regex=True).unique()
+
+            for idx, val in df[possible_title_rows].iloc[:,0].items():
+                if (not isinstance(val, str) and not isinstance(val, numbers.Number)) or (check_if_year(val) and is_year_num):
+                    possible_title_rows.loc[idx] = False
+                elif isinstance(val, str) and re.search(r'^20\d\d', val):
+                    if str_startswith_year:
+                        # Check if format is the same
+                        cur_format = re.sub(r'\d',r'\\d', re.sub(r'[A-Za-z]', r'\\L', val))
+                        possible_title_rows.loc[idx] = cur_format not in str_year_format
+                elif not check_if_year(val):
+                    possible_title_rows.loc[idx] = False
+
         df = df[~possible_title_rows]
 
         # Look for null rows followed by sparsely populated rows
@@ -664,39 +900,22 @@ class Excel(Data_Loader):
 
 
     def __clean(self, df, sheet_name=None, has_year_sheets=False):
+        first_col_row = df.columns
+        last_col_row = None
+        sheet = None
         if any([(pd.isnull(x) or "Unnamed" in x) for x in df.columns]):
             # At least 1 column name was empty.
             # This can occur when there are empty columns or when there is 
             # background information or blank rows above the column rows
             df, first_col_row, last_col_row, sheet = self.__find_column_names(df, sheet_name)
-            df = self.__find_repeated_columns_names(df, first_col_row, last_col_row, sheet)
-            df = self.__clean_blank_space(df)
-            df = df.reset_index(drop=True)
+
+        df = self.__find_repeated_columns_names(df, first_col_row, last_col_row, sheet)
+        df = self.__clean_blank_space(df)
+        df = df.reset_index(drop=True)
 
         if has_year_sheets:
             if sheet_name and 'Year' not in df:
                 df['Year'] = int(sheet_name)
-            if sheet_name and sheet_name.isdigit() and 1990 < int(sheet_name) < 2100 and \
-                'Month' in df and 'Day' in df:
-                # Rearrange columns
-                col_order = []
-                year_added = False
-                day_found = False
-                for c in df.columns:
-                    if not year_added and c=='Month':
-                        if day_found:
-                            col_order.append(c)
-                            col_order.append('Year')
-                        else:
-                            col_order.append('Year')
-                            col_order.append(c)
-                        year_added = True
-                    elif c=='Day':
-                        day_found = True
-                        col_order.append(c)
-                    elif c!='Year':
-                        col_order.append(c)
-                df = df[col_order]
 
         with warnings.catch_warnings():
             warnings.filterwarnings("ignore", category=RuntimeWarning)
@@ -739,3 +958,9 @@ class Excel(Data_Loader):
                 raise ValueError("No date field provided to access year information")
             df = self.load()
             return _dates_to_unique_years(df[self.date_field])
+
+
+def get_excel_file(x, *args, **kwargs):
+    with warnings.catch_warnings():
+        warnings.simplefilter('ignore', pd.errors.Pandas4Warning)
+        return pd.ExcelFile(x, *args, **kwargs)

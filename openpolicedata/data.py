@@ -1436,6 +1436,8 @@ class Source:
                 else:
                     table = loader.load(date=date_filter, agency=agency, opt_filter=opt_filter, nrows=nrows, pbar=pbar, offset=offset, 
                                         format_date=format_date)
+
+                    table.columns = [x.strip() if isinstance(x, str) else x for x in table.columns]
                     if format_date:
                         date_field = self.__fix_date_field(table, date_field, src.name)
                         table = _check_date(table, date_field)
@@ -1823,8 +1825,6 @@ class Source:
         return filename
     
 
-
-
     def __get_loader(self, data_type, url, query, dataset=None, date_field=None, agency_field=None, pbar=True):
         if not isinstance(dataset, list) and pd.isnull(dataset):
             dataset = None
@@ -1911,60 +1911,7 @@ def _check_date(table, date_field):
                 if logger:
                     logger.debug(f"Converting values in column {date_field} to datetime objects")
                 
-                try:
-                    # This way is much faster
-                    table[date_field] = to_datetime(table[date_field], ignore_errors=True)
-                except ValueError as e:
-                    table[date_field] = table[date_field].apply(to_datetime_local)
-
-                if pd.api.types.is_object_dtype(table[date_field]):
-                    try:
-                        # Attempt to convert
-                        table = table.astype({date_field: 'datetime64[ns]'})
-                    except (pd._libs.tslibs.parsing.DateParseError, ParserError) as e:
-                        if 'out of range' in str(e) or \
-                            re.search(r'Unknown(\sdatetime)? string format.+: \d+[-/]\d+[-/]\d+,?\s?\d+[-/]\d+[-/]\d+', str(e)):
-                            pass
-                        else:
-                            raise
-                    except UnicodeEncodeError:
-                        pass
-                    except ValueError as e:
-                        if len(e.args)>0 and e.args[0].startswith('Cannot mix tz-aware with tz-naive values') and \
-                            table[date_field].apply(lambda x: x.hour==0 and x.minute==0).all() and \
-                            len(set([str(x.tzinfo) for x in table[date_field] if x.tzinfo is not None]))==1:
-                            warnings.warn("Some date values have timezone and some do not. Setting timezone unware objects to have the same timezone as the rest.")
-                            tz = [x.tzinfo for x in table[date_field] if x.tzinfo is not None][0]
-                            is_not_aware = table[date_field].apply(lambda x: x.tzinfo is None or x.tzinfo.utcoffset(x) is None)
-                            table.loc[is_not_aware, date_field] = table.loc[is_not_aware, date_field].apply(lambda x: x.replace(tzinfo=tz))
-                            table[date_field] = table[date_field].convert_dtypes()
-                        elif 'DateParseError' in str(type(e)) and '-__' in str(e):
-                            # Ignore case where month and day are underscores (i.e. 2023-__-__)
-                            pass
-                        elif 'ParserError' in str(type(e)) and re.search(r'Unknown string format: \d+[-/]\d+[-/]\d+,?\s?\d+[-/]\d+[-/]\d+', str(e)):
-                            # Comma separated list of dates cannot be parsed
-                            pass
-                        else:
-                            raise
-                    except TypeError as e:
-                        if "Period'> is not convertible to datetime" in str(e):
-                            # Mixture of datetimes and periods
-                            pass
-                        else:
-                            raise
-                    except Exception as e:
-                        raise
-                elif date_field.lower()=="year" and (table[date_field].dt.month==1).all() and \
-                    (table[date_field].dt.day==1).all():
-                    if logger:
-                        logger.debug(f"Converting values in column {date_field} to annual Period objects")
-                    table[date_field] = table[date_field].apply(pd.Period, args=('Y'))
-
-                
-            # Replace bad dates with NaT
-            if logger:
-                logger.debug(f"Replacing any values of 1900-01-01 00:00:00 in column {date_field} with null")
-            table[date_field] = table[date_field].replace(datetime.strptime('1900-01-01 00:00:00', '%Y-%m-%d %H:%M:%S'), pd.NaT)
+                table[date_field] = to_datetime(table[date_field], ignore_errors=True)
 
     return table
 

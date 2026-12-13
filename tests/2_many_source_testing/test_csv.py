@@ -1,5 +1,4 @@
 from datetime import datetime
-import random
 from urllib.parse import urlsplit
 
 import pandas as pd
@@ -28,7 +27,6 @@ def zip_datasets(csv_datasets):
 @pytest.fixture(scope='module')
 def no_datefield(csv_datasets, zip_datasets):
     return (~zip_datasets) & csv_datasets['date_field'].isnull()
-
 
 @pytest.fixture(scope='module')
 def small_datasets(csv_datasets, zip_datasets, no_datefield):
