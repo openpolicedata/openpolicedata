@@ -7,6 +7,7 @@ Interested in helping build OpenPoliceData (OPD)? Have code from your research t
 - [Introduction](#introduction)
 - [What Can I Do?](#what-can-i-do)
 - [Ground Rules](#ground-rules)
+- [AI Policy](#ai-policy)
 - [Reporting a Bug](#reporting-a-bug)
 - [Beginner's Guide](#beginners-guide)
 - [Setting Up Your Development Environment](#setting-up-your-development-environment)
@@ -64,6 +65,78 @@ Other items:
 * Do not commit changes to files that are irrelevant to your feature or bug fix (eg: .gitignore).
 * Be willing to accept criticism and work on improving your code; we don't want to break other users' code, so care must be taken not to introduce bugs.
 * Be aware that the pull request review process is not immediate, and is generally proportional to the size of the pull request.
+
+## AI Policy
+
+OpenPoliceData permits AI assistance with code, tests, docstrings, and repository
+documentation. A human contributor remains accountable for every submitted change
+and must understand, review, and validate the result before requesting review.
+
+### Human Review and Data Accuracy
+
+Review AI output against the actual code, supported dependencies, and original data
+provider's documentation. Add or run appropriate tests and report what was checked,
+including failures and checks that could not run. AI-generated tests or explanations
+do not replace human review.
+
+For OPD, verify dataset URLs, identifiers, field names, date filters, category
+mappings, and record counts against evidence. Do not use AI to invent source data,
+catalog metadata, citations, or test results. Label synthetic test fixtures clearly
+and preserve source provenance and the distinction between loading and standardization (for example source fields should remain intacted during laoding for inspection if standardization is mapping those values to a shared catagory).
+
+### Disclosure
+
+Every pull request must state whether AI was used. If AI assisted an issue or pull
+request, the human-written description must identify:
+
+- The tool and model used, as reported by the tool. If the model is not exposed,
+  say so rather than guessing.
+- The affected parts of the contribution, such as code, tests, documentation, or
+  commit text, and the extent of the assistance.
+- How the contributor reviewed the output and which validation was performed.
+
+Keep this disclosure in the main description, outside any collapsed supplement.
+Update it if the scope of AI assistance changes during review.
+
+### Human-Written Discussions
+
+Write issue descriptions, pull request descriptions, issue and PR comments, and code
+review replies in your own words. Do not ask AI to draft, rewrite, or polish those
+messages, including the AI-use disclosure. Tools used solely for accessibility or
+translation are an exception.
+
+An assistant may supply factual notes, a diff summary, or explanations to help you
+understand a change. Those notes must not become finished submission prose supplied
+for you to paste. An authorized tool may post text that you wrote yourself.
+
+If AI output helps explain a PR, label it and place it in a collapsed
+[`<details>` block](https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/details).
+Treat it as supplementary material: the human-written explanation and evidence must
+be sufficient to review the change without reading it. This exception does not allow
+AI to write the main description, disclosure, or review discussion.
+
+### Commit Attribution
+
+AI assistance with a patch or commit message requires a `Co-Authored-By:` trailer in
+each affected commit. Identify the actual tool and model using the provider's
+documented attribution identity. Do not copy another model's identity or invent an
+email address; resolve unknown attribution details before submitting.
+
+The human contributor remains the Git commit author. Commit messages may be
+AI-assisted. Preserve the AI trailers when squashing, rebasing, or otherwise rewriting
+commits. These trailers supplement the issue or PR disclosure.
+
+### Licensing and Contributor Responsibility
+
+Ensure that submitted material is compatible with OPD's [BSD 3-Clause license](./LICENSE)
+and retains required third-party notices and attribution. Respect the separate terms
+of source datasets. Keep credentials and nonpublic data out of AI prompts and output.
+
+Maintainers may request corrections or decline contributions that do not meet this
+policy. AI assistance does not change the contributor's responsibility for correctness,
+maintainability, licensing, or the normal review process.
+
+See OPD's [agent instructions](./AGENTS.md#ai-usage) for assistant-specific guidance.
 
 ## Reporting a Bug
 
@@ -192,6 +265,9 @@ Data accessed from [Socrata](https://dev.socrata.com/docs/app-tokens.html) may t
 
 
 ## Pull Requests
+
+Follow the [AI Policy](#ai-policy), including the human-written AI-use statement and
+required commit attribution. Retain AI attribution trailers when squashing or rebasing.
 
 The changes to the OpenPoliceData source code and documentation should be made via GitHub pull requests against ``main``, even for those with administration rights. While it's tempting to make changes directly to ``main`` and push them up, it is better to make a pull request so
 that others can give feedback. 
