@@ -4,7 +4,7 @@ import os
 import re
 import sys
 import time
-from urllib.parse import urlparse, urlsplit
+from urllib.parse import urlsplit
 import warnings
 
 import pandas as pd
@@ -14,9 +14,8 @@ import openpolicedata as opd
 import pytest
 
 import pathlib
-import sys
 sys.path.append(pathlib.Path(__file__).parent.resolve())
-from test_utils import shuffle, user_request_skip, update_outages, check_result
+from test_utils import user_request_skip, update_outages, check_result
 
 @pytest.fixture(scope='module')
 def excel_datasets(remaining_datasets, is_excel):

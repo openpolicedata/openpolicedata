@@ -88,7 +88,7 @@ class CombinedDataset(Data_Loader):
         '''
         return True
     
-    def load(self, date=None, nrows=None, offset=None, pbar=True, **kwargs):
+    def load(self, date=None, nrows=None, offset=0, pbar=True, **kwargs):
         """Load data for query. 
 
         **kwargs will be passed to the load function of the data_class
@@ -129,6 +129,18 @@ class CombinedDataset(Data_Loader):
                         force_officer_warn = True
                         warnings.warn("Renaming force by officer column because name of column names changes in some of the monthly data files")
 
+            if offset>0:
+                currows = len(dfs[-1])
+                dfs[-1] = dfs[-1].iloc[offset:]
+                offset-=currows
+
+            if nrows is not None and offset<=0:
+                currows = len(dfs[-1])
+                dfs[-1] = dfs[-1].head(nrows)
+                nrows-=currows
+                if nrows<=0:
+                    break
+
         if len(on)==0:
             df = pd.concat(dfs, ignore_index=True)
         else:
@@ -136,11 +148,6 @@ class CombinedDataset(Data_Loader):
             df = dfs[0]
             for k in range(1,len(dfs)):
                 df = df.merge(dfs[k], how='outer', left_on=on[0], right_on=on[k])
-
-        if offset!=None:
-            df = df.iloc[offset:]
-        if nrows!=None:
-            df = df.head(nrows)
 
         return df
         

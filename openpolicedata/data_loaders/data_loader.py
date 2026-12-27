@@ -191,7 +191,21 @@ def _filter_dataframe(df, date_field=None, date_filter=None, agency_field=None, 
 					warnings.warn(f"Times in date filter requests are ignored. Changing {date_filter[k]} to {dt_new}")
 					date_filter[k] = dt_new
 
-			df = df[(df[date_field] >= date_filter[0]) & (df[date_field] < date_filter[1]+pd.Timedelta('1D'))]
+			try:
+				df = df[(df[date_field] >= date_filter[0]) & (df[date_field] < date_filter[1]+pd.Timedelta('1D'))]
+			except TypeError as e:
+				if 'not supported between instances of' in str(e): # Such as TypeError: '>=' not supported between instances of 'str' and 'Timestamp'
+					bad_dates = df[date_field].apply(lambda x: not isinstance(x, pd.Timestamp))
+					if bad_dates.any():
+						warnings.warn('Bad date values exist that cannot be filtered. Rows containing bad date values will be removed to '+\
+									f'apply the requested date filter {[str(x) for x in date_filter]}. Load data without a date filter to '+\
+									f'retrieve the rows with bad dates.')
+						df = df[~bad_dates]
+						df = df[(df[date_field] >= date_filter[0]) & (df[date_field] < date_filter[1]+pd.Timedelta('1D'))]
+					else:
+						raise
+				else:
+					raise
 		elif _is_annual_date_query(date_filter):  # Requested full years
 			logger.debug(f"Column {date_field} has been identfied as a year column")
 			logger.debug(f"Keeping values of column {date_field} between {date_filter[0]} and {date_filter[1]}")

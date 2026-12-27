@@ -70,11 +70,10 @@ def test_get_count(monkeypatch, check_for_dataset, gt, loader):
 
 
 @pytest.mark.parametrize('date,agency',[(2025,None), (None,'Agency'), (None,None), (None,None)])
-def test_get_count_no_force_error(check_for_dataset, row, date, agency):
+def test_get_count_no_force_error(check_for_dataset, row, date, agency, loader):
     if not check_for_dataset(source, table):
         return
 
-    loader = data_loaders.Excel(url=row['URL'], date_field=row['date_field'])
     with pytest.raises(ValueError, match='requires reading the whole file'):
         loader.get_count(date=date, agency=agency)
 
