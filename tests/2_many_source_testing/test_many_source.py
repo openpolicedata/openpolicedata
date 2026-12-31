@@ -2,10 +2,12 @@ import pytest
 
 import openpolicedata as opd
 
-def test_all_datasets_tested(is_excel, is_api, is_csv):
-    x = (is_excel+is_api+is_csv)!=1
-    numleft = x.sum()
-    assert numleft==0, f'{numleft} datasets not used or used more than once'
+def test_all_datasets_tested(is_excel, is_api, is_csv, is_html, is_combined):
+    x = (is_excel+is_api+is_csv+is_html+is_combined)
+    missing = (x==0).sum()
+    repeated = (x>1).sum()
+    assert missing==0, f'{missing} datasets are not being tested'
+    assert repeated==0, f'{repeated} datasets are being tested multiple times'
 
 
 def test_get_agencies_not_multi(datasets):

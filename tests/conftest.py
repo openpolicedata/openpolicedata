@@ -174,6 +174,10 @@ def is_csv(datasets, is_combined):
     return (datasets['DataType']=='CSV') & (~is_combined)
 
 @pytest.fixture(scope='session')
+def is_html(datasets, is_combined):
+    return (datasets['DataType']=='HTML')
+
+@pytest.fixture(scope='session')
 def is_api(datasets):
     return datasets['DataType'].isin(["ArcGIS", 'Carto', 'CKAN', 'Opendatasoft', 'Socrata'])
 

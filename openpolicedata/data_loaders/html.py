@@ -70,7 +70,7 @@ class Html(Data_Loader):
         agency : str
             (Optional) Name of agency to filter for.
         force : bool
-            (Optional) get_count for HLT file will only run if force=true. In many use cases, it will be more efficient to load the file and manually get the count.
+            (Optional) get_count for HTML file will only run if force=true. In many use cases, it will be more efficient to load the file and manually get the count.
             
         Returns
         -------
@@ -78,8 +78,10 @@ class Html(Data_Loader):
             Record count or number of rows in data request
         '''
 
+        date = _clean_date_input(date)
+
         logger.debug(f"Calculating row count for {self.url}")
-        if self._last_count is not None and self._last_count[0] == (self.url, date, agency):
+        if self._last_count is not None and self._last_count[0] == (date, agency):
             logger.debug("Request matches previous count request. Returning saved count.")
             return self._last_count[1]
         
@@ -90,7 +92,7 @@ class Html(Data_Loader):
                 "running load() with a date argument to load in the data and manually finding the record count will be more "
                 "efficient. If running get_count with a date argument is still desired, set force=True")
         
-        self._last_count = ((self.url, date, agency), count)
+        self._last_count = ((date, agency), count)
         return count
 
 
@@ -133,7 +135,6 @@ class Html(Data_Loader):
         if len(table)>1:
             raise ValueError(f"More than 1 table found at {self.url}")
 
-        
         table = table[0]
 
         if self.url=='https://www.openpolicedata.com/CedarLakeIN/Citations/2018Citations.php' and len(table)>994:
