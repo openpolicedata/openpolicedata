@@ -254,7 +254,7 @@ def test_filter_year_multi_multi_out_of_range_NO_error(check_for_dataset, year, 
 
 
 @pytest.mark.parametrize('id', ['ex94-c5ad','izhu-764k'])
-def test_filter_multi_multi_id_distinguish(id):
+def test_filter_multi_multi_id_distinguish(check_for_dataset, id):
 	if check_for_dataset('Mesa', opd.defs.TableType.CALLS_FOR_SERVICE):
 		src = data.Source('Mesa')
 		dataset = src.filter(opd.defs.TableType.CALLS_FOR_SERVICE, opd.defs.MULTI, id=id)

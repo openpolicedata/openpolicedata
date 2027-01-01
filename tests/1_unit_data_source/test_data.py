@@ -1,4 +1,5 @@
 from io import StringIO
+import os
 import pandas as pd
 import pytest
 
@@ -96,3 +97,17 @@ def test_get_years_to_check_empty(year, force, isfile):
 @pytest.mark.parametrize('force, isfile', [(True, False), (True,True), (False, False)])
 def test_get_years_to_check_bool(force, isfile):
 	assert data._get_years_to_check([2020, 2021], cur_year=2023, force=force, isfile=isfile) == [2022, 2023]
+
+
+@pytest.mark.parametrize('save,fname',[('to_feather','get_feather_filename'),
+											('to_parquet','get_parquet_filename')])
+def test_save_mixed_dtype_column(check_for_dataset, save,fname):
+	if check_for_dataset('New York City', 'PEDESTRIAN STOPS'):
+		src = data.Source("New York City")
+		table = src.load('PEDESTRIAN STOPS', 2014, pbar=False)
+	
+		getattr(table, save)(mixed=True)
+
+		filename = getattr(table, fname)()
+		assert os.path.exists(filename)
+		os.remove(filename)
