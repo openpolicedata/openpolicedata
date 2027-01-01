@@ -74,6 +74,7 @@ def test_get_count_year_filter(check_for_dataset, gt, loader, row, year):
 
     year = [year] if not isinstance(year, list) else year
     is_year = gt[row['date_field']].dt.year.isin(year)
+    assert is_year.sum()>0
     assert count == is_year.sum()
     
 

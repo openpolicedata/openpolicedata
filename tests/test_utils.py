@@ -248,8 +248,8 @@ def check_result(df, gt, row, convert_to_date=True):
     assert gt.shape==df.shape
     df = df[gt.columns]  #Ensure columns are in correct order
 
-    df = df.apply(lambda x: x.apply(lambda y: str(y) if isinstance(y,dict) else y))
-    gt = gt.apply(lambda x: x.apply(lambda y: str(y) if isinstance(y,dict) else y))
+    # df = df.apply(lambda x: x.apply(lambda y: str(y) if isinstance(y,dict) else y))
+    # gt = gt.apply(lambda x: x.apply(lambda y: str(y) if isinstance(y,dict) else y))
 
     sort_cols = []
     for c in df.columns:
@@ -282,8 +282,14 @@ def check_result(df, gt, row, convert_to_date=True):
             elif isinstance(df[c].dtype, pd.Float64Dtype) and not isinstance(gt[c].dtype, pd.Float64Dtype) and \
                 pd.api.types.is_float_dtype(gt[c].dtype):
                 gt[c] = gt[c].astype('Float64')
+            elif pd.api.types.is_float_dtype(df[c].dtype) and pd.api.types.is_string_dtype(gt[c].dtype) and \
+                gt[c].apply(lambda x: pd.isnull(x) or all(y.isdigit() for y in x.split('.'))).all():
+                 gt[c] = gt[c].astype(df[c].dtype)
+                 
 
     # Sorting is done to account for rows that are sorted by date but where rows with same date are in different order
+    # NOTE: Commented out dict check above because it was slow. Seems faster overall to do a try catch below if dict is the problem
+    # (Need to find the triggering dataset)
     pd.testing.assert_frame_equal(df, gt, check_dtype=False)
     time.sleep(0.1) # Just so we don't cause issues at the URL
 

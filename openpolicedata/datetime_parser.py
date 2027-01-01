@@ -727,7 +727,10 @@ def to_datetime(dates, ignore_errors=False, *args, **kwargs):
                     
                 return dates.apply(to_datetime_local)
             elif 'doesn\'t match format "%Y-%m-%dT%H:%M:%S.%f%z"' in str(e) or 'Mixed timezones detected' in str(e):
-                return pd.to_datetime(dates.apply(lambda x: x[:-1] if isinstance(x,str) and x[-1]=='Z' else x), format='mixed')
+                if pd.api.types.is_string_dtype(dates) and dates.str.match(r'\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}-\d{2}:\d{2}').all():
+                    return pd.to_datetime(dates, utc=True)
+                else:
+                    return pd.to_datetime(dates.apply(lambda x: x[:-1] if isinstance(x,str) and x[-1]=='Z' else x), format='mixed')
             elif ignore_errors and 'is out of range' in str(e) and is_str_number(dates):
                 if (dec:=dates.find('.'))>0 and int(dates[dec+1:])==0:
                     dates = int(dates[:dec])

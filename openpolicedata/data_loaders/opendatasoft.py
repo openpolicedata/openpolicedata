@@ -175,8 +175,9 @@ class Opendatasoft(Data_Loader):
             start = None
             if 'offset' in params and 'limit' in params and params['offset']>0 and \
                 (params['offset']+params['limit']>10000 or params['limit']==-1):
-                # Although it appears this query should work, it does not:
-                # https://community.opendatasoft.com/managing-data-portal-73/invalid-value-for-sum-of-offset-limit-api-parameter-error-with-exports-endpoint-566
+                # There is a limitation on offset+limit when querying dataset records but should not be when using the /exports endpoint: https://help.opendatasoft.com/apis/ods-explore-v2/#tag/Dataset/operation/getRecords
+                # Although it appears this query should work, it does not
+                # Results in: {\n  "error_code": "InvalidRESTParameterError",\n  "message": "Invalid value for sum of offset + limit API parameter: 10001 was found but <= 10000 is expected."\n}
                 start = params.pop('offset')
                 count = params.pop('limit')
             

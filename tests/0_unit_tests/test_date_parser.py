@@ -138,6 +138,16 @@ def test_mixed_to_datetime(dates, format):
     dates_conv = opd.datetime_parser.to_datetime(new_dates)
     pd.testing.assert_series_equal(dates, dates_conv)
 
+def test_mixed_timezone_to_datetime(dates):
+    dates = dates.dt.tz_localize('UTC')
+    hours_offset1 = -4
+    hours_offset2 = hours_offset1-1
+    new_dates = pd.Series({k:str(v.tz_convert(hours_offset1*3600)).replace(' ','T') if k/2%1!=0 else \
+                           str(v.tz_convert(hours_offset2*3600)).replace(' ','T') for k,v in dates.items()}, name=dates.name)
+    dates_conv = opd.datetime_parser.to_datetime(new_dates)
+    pd.testing.assert_series_equal(dates, dates_conv)
+
+
 def test_mixed_floats_to_datetime(dates):
     new_dates = pd.Series({k:v.strftime('%Y%m%d.0') if k/2%1!=0 else v.strftime('%#m%d%Y.0') for k,v in dates.items()}, name=dates.name)
     dates_conv = opd.datetime_parser.to_datetime(new_dates)
