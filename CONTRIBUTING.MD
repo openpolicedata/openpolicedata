@@ -52,7 +52,7 @@ These options require at least some understanding of Python.
 - Contribute code you already have. It does not need to be perfect! We will help you clean things up, test it, etc.
 - Write a tutorial or examples of OPD usage
 
-If you're not sure how you want to contribute reach out and ask on [GitHub](https://github.com/openpolicedata/opd-data/discussions) or by [email](mailto:openpolicedata@gmail.com).
+If you're not sure how you want to contribute reach out and ask on [GitHub](https://github.com/openpolicedata/opd-data/discussions) or by [email](mailto:openpolicedata@pm.me).
 
 ## Ground Rules
 
@@ -417,4 +417,4 @@ importance of writing tested and maintainable software.
 * [Zen of Scientific Software Maintenance](https://jrleeman.github.io/ScientificSoftwareMaintenance/)
 
 ## Still Have Questions?
-Check out our [Discussions page](https://github.com/openpolicedata/openpolicedata/discussions) or [send us an email](mailto:openpolicedata@gmail.com)
+Check out our [Discussions page](https://github.com/openpolicedata/openpolicedata/discussions) or [send us an email](mailto:openpolicedata@pm.me)

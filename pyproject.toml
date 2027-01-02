@@ -6,7 +6,7 @@ build-backend = "setuptools.build_meta"
 name = "openpolicedata"
 dynamic = ["version"]
 authors = [
-  { name="Matt Sowd", email="openpolicedata@gmail.com" },
+  { name="Matt Sowd", email="openpolicedata@pm.me" },
   { name="Paul Otto", email="potto@ieee.org" },
 ]
 description = """

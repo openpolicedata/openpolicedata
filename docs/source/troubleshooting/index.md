@@ -25,7 +25,7 @@ OpenPoliceData (OPD) accesses data from many different websites, and occasionall
 openpolicedata.exceptions.OPD_SocrataHTTPError: ('data.buffalony.gov', '5kqt-m62h', '404 Client Error: Not Found', 'There is likely an issue with the website. Open the URL https://data.buffalony.gov/resource/5kqt-m62h.json with a web browser to confirm. See a list of known site outages at https://github.com/openpolicedata/opd-data/blob/main/outages.csv')
 ```
 
-The error message provides a URL that can be tested in a web browser to determine if the website is down. A link to a list of [known outages](https://github.com/openpolicedata/opd-data/blob/main/outages.csv) is also provided. If you think you've found an outage that is not on this list, [create an issue](https://github.com/openpolicedata/openpolicedata/issues) or [email us](mailto:openpolicedata@gmail.com).
+The error message provides a URL that can be tested in a web browser to determine if the website is down. A link to a list of [known outages](https://github.com/openpolicedata/opd-data/blob/main/outages.csv) is also provided. If you think you've found an outage that is not on this list, [create an issue](https://github.com/openpolicedata/openpolicedata/issues) or [email us](mailto:openpolicedata@pm.me).
 
 There may be instances where OPD does not catch an error caused by an unavailable website. In this case, it is recommended that the user try to open the dataset's `source_url` and/or `URL` in a web browser to test it:
 
@@ -37,7 +37,7 @@ There may be instances where OPD does not catch an error caused by an unavailabl
 > src.datasets[idx]['source_url'].iloc[0]
 'https://gisdata.tucsonaz.gov/datasets/cotgis::tucson-police-arrests-2017-open-data/about'
 ```
-Please report the issue (whether a website outage or a bug in OPD) by [creating an issue](https://github.com/openpolicedata/openpolicedata/issues) or [emailing us](mailto:openpolicedata@gmail.com).
+Please report the issue (whether a website outage or a bug in OPD) by [creating an issue](https://github.com/openpolicedata/openpolicedata/issues) or [emailing us](mailto:openpolicedata@pm.me).
 
 ## Deprecations
 When a new version is released, OpenPoliceData (OPD) tries to make changes that are backward compatible. However, occasionally, changes that are not backward compatible are necessary to add new features or make OPD easier to use. 
@@ -58,7 +58,7 @@ True
 There are currently no deprecated features. All previously deprecated functionality has been removed in version 1.0.
 
 ## Report Issues
-Report issues with OPD by [creating an issue](https://github.com/openpolicedata/openpolicedata/issues) or [emailing us](mailto:openpolicedata@gmail.com). 
+Report issues with OPD by [creating an issue](https://github.com/openpolicedata/openpolicedata/issues) or [emailing us](mailto:openpolicedata@pm.me). 
 
 Please notify us of both issues with OPD itself and issues with the underlying datasets that OPD accesses. While issues loading datasets may be due to issues with the website that hosts the data, notifying us of these issues will allow us to do one or more of the following:
  - Verify the issue is not with OPD

@@ -52,7 +52,7 @@ OpenPoliceData provides access to police data with 2 simple lines of code:
 [<img src="https://avatars.githubusercontent.com/u/98405259" alt="Alt Text" width="35" height="35">](https://github.com/apancoast)
 [<img src="https://avatars.githubusercontent.com/u/19560284" alt="Alt Text" width="35" height="35">](https://github.com/skyswordw)
 
-All contributions are welcome including code enhancments, bug fixes, bug reports, documentation updates, and locating new datasets. If you're interesting in helping out, see our [Contributing Guide](https://github.com/openpolicedata/openpolicedata/blob/main/CONTRIBUTING.MD) or reach out by [email](mailto:openpolicedata@gmail.com).
+All contributions are welcome including code enhancments, bug fixes, bug reports, documentation updates, and locating new datasets. If you're interesting in helping out, see our [Contributing Guide](https://github.com/openpolicedata/openpolicedata/blob/main/CONTRIBUTING.MD) or reach out by [email](mailto:openpolicedata@pm.me).
 
 ## v0.12 - 2025-07-27
 ### Changed

@@ -1,7 +1,7 @@
 # Beginner's Guide
 The Beginner's Guide is our attempt to provide a more detailed description for how to set up your development environment and for helping you get up to speed using Git, GitHub, and Python. It is no doubt imperfect, and [we welcome feedback](https://github.com/openpolicedata/openpolicedata/issues) to help us improve it.
 
-If you run into any trouble don't hesitate to reach out on [GitHub](https://github.com/openpolicedata/opd-data/discussions) or by [email](mailto:openpolicedata@gmail.com).
+If you run into any trouble don't hesitate to reach out on [GitHub](https://github.com/openpolicedata/opd-data/discussions) or by [email](mailto:openpolicedata@pm.me).
 
 - [Get Started with GitHub](#get-started-with-github)
 - [Git](#git)
